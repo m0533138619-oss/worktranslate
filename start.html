@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>איך מתחילים · WorkTranslate</title>
+<meta name="description" content="מתחילים לעבוד עם WorkTranslate בחמישה צעדים: כניסה, הוספת עובד, הצטרפות העובד, הודעה ראשונה והפעלת התראות.">
+<meta name="theme-color" content="#0b2545"><link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#0b2545;--navy2:#13315c;--acc:#0d9488;--acc2:#14b8a6;--ink:#0f172a;--ink2:#334155;--mut:#64748b;--line:#e2e8f0;--bg:#f7f9fb}
+*{box-sizing:border-box}body{margin:0;font:16px/1.7 Heebo,system-ui,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}.w{max-width:980px;margin:0 auto;padding:0 24px}
+.i{width:22px;height:22px;flex:none}
+.btn{display:inline-flex;align-items:center;gap:8px;font-weight:600;padding:13px 24px;border-radius:10px;border:1px solid transparent;transition:all .15s;font-size:16px;cursor:pointer;font-family:inherit}
+.btn.pri{background:var(--acc);color:#fff}.btn.pri:hover{background:#0f766e}.btn.out{border-color:var(--line);background:#fff;color:var(--ink)}.btn.out:hover{border-color:var(--acc);color:var(--acc)}
+nav.top{background:var(--navy);color:#fff}nav.top .w{display:flex;align-items:center;justify-content:space-between;height:68px}
+.logo{display:flex;align-items:center;gap:11px;font-weight:700;font-size:18px}.logo svg{width:34px;height:34px}
+nav.top a.back{color:#cbd5e1;font-size:15px}nav.top a.back:hover{color:#fff}
+header.hd{background:linear-gradient(165deg,#0b2545 0%,#0f2f57 60%,#133b66 100%);color:#fff;padding:56px 0 64px;position:relative;overflow:hidden}
+header.hd:before{content:"";position:absolute;width:620px;height:620px;inset:-260px -200px auto auto;border-radius:50%;background:radial-gradient(circle,rgba(20,184,166,.18),transparent 62%)}
+.eyebrow{display:inline-block;font-size:13.5px;font-weight:500;color:var(--acc2);border:1px solid rgba(20,184,166,.35);border-radius:999px;padding:4px 14px;margin-bottom:18px}
+header.hd h1{font-size:42px;line-height:1.15;font-weight:800;letter-spacing:-.02em;margin:0 0 14px}
+header.hd p{font-size:18px;color:#cbd5e1;margin:0;max-width:620px}
+.meta{display:flex;gap:26px;margin-top:28px;color:#94a3b8;font-size:14.5px;flex-wrap:wrap}.meta div{display:flex;align-items:center;gap:8px}.meta .i{color:var(--acc2);width:18px;height:18px}
+main{padding:48px 0 24px}
+.step{display:grid;grid-template-columns:64px 1fr;gap:22px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px 30px;margin-bottom:18px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.num{width:52px;height:52px;border-radius:14px;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800}
+.step h2{margin:2px 0 6px;font-size:21px;font-weight:700}.step p{margin:0 0 10px;color:var(--ink2)}
+.step ol{margin:6px 0 0;padding-inline-start:20px;color:var(--ink2)}.step li{margin:4px 0}
+.step b.k{color:var(--navy);background:#f1f5f9;border:1px solid var(--line);border-radius:6px;padding:0 7px;font-weight:600;white-space:nowrap}
+.tip{display:flex;gap:10px;background:#f0fdfa;border:1px solid #ccfbf1;border-radius:10px;padding:11px 14px;margin-top:12px;font-size:14.5px;color:var(--ink2)}.tip .i{color:var(--acc);margin-top:2px;width:18px;height:18px}
+h3.sec{font-size:26px;margin:44px 0 16px;font-weight:800;color:var(--navy)}
+.faq{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.faq details{border-bottom:1px solid var(--line);padding:16px 24px}.faq details:last-child{border-bottom:0}
+.faq summary{cursor:pointer;font-weight:600;font-size:16.5px;list-style:none;display:flex;justify-content:space-between;align-items:center}
+.faq summary::-webkit-details-marker{display:none}.faq summary:after{content:"+";color:var(--acc);font-size:22px;font-weight:400}.faq details[open] summary:after{content:"−"}
+.faq p{margin:10px 0 0;color:var(--ink2)}
+.cta{background:var(--navy);color:#fff;border-radius:18px;padding:36px 34px;margin:44px 0 10px;display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.cta h4{margin:0 0 4px;font-size:24px}.cta p{margin:0;color:#cbd5e1}.cta .bt{display:flex;gap:10px;flex-wrap:wrap}.cta .btn.out{background:transparent;color:#fff;border-color:rgba(255,255,255,.3)}
+footer{color:var(--mut);font-size:14px;text-align:center;padding:28px 0 40px}
+.print{position:fixed;bottom:20px;left:20px}
+@media(max-width:640px){header.hd h1{font-size:32px}.step{grid-template-columns:1fr;padding:22px}.num{width:44px;height:44px;font-size:19px}.print{display:none}}
+@media print{nav.top,.print,.cta .bt{display:none}header.hd{background:#fff;color:var(--ink);padding:10px 0}header.hd p,.meta{color:var(--ink2)}header.hd:before{display:none}.eyebrow{color:var(--acc)}
+  body{background:#fff}.step{break-inside:avoid;box-shadow:none}.faq details{break-inside:avoid}.faq details:not([open]) p{display:block}.cta{background:#fff;color:var(--ink);border:1px solid var(--line)}.cta p{color:var(--ink2)}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="mark" viewBox="0 0 40 40"><rect width="40" height="40" rx="10" fill="#fff"/><path d="M9 13l4.2 14L18 15.5 22.8 27 27 13" fill="none" stroke="#0b2545" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="31" cy="12" r="2.6" fill="#14b8a6"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M4 4l16 16"/></symbol>
+<symbol id="phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
+<symbol id="info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+<symbol id="print" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></symbol>
+</defs></svg>
+
+<nav class="top"><div class="w"><a class="logo" href="landing.html"><svg><use href="#mark"/></svg>WorkTranslate</a><a class="back" href="landing.html">חזרה לדף הבית</a></div></nav>
+
+<header class="hd"><div class="w">
+  <span class="eyebrow">מדריך למעסיק</span>
+  <h1>איך מתחילים לעבוד</h1>
+  <p>חמישה צעדים, מהכניסה הראשונה ועד שהעובד הראשון קורא את ההודעה שלך בשפה שלו.</p>
+  <div class="meta"><div><svg class="i"><use href="#clock"/></svg>כעשר דקות</div><div><svg class="i"><use href="#card"/></svg>בלי כרטיס אשראי</div><div><svg class="i"><use href="#phone"/></svg>בטלפון או במחשב</div></div>
+</div></header>
+
+<main><div class="w">
+
+<section class="step"><div class="num">1</div><div>
+  <h2>נכנסים למערכת</h2>
+  <p>פותחים את המערכת, בוחרים <b class="k">מנהל או בעל עסק</b>, מקלידים את כתובת המייל שלכם ולוחצים <b class="k">שליחת מייל כניסה</b>.</p>
+  <ol><li>מגיע מייל עם קישור כניסה. לוחצים עליו, והמערכת נפתחת מחוברת. אין סיסמה לזכור.</li>
+  <li>בכניסה הראשונה מקלידים את שם העסק ואת השם שלכם, ולוחצים <b class="k">יצירת העסק</b>.</li></ol>
+  <div class="tip"><svg class="i"><use href="#info"/></svg><div>אם המייל לא מגיע תוך דקה, בודקים בתיקיית "קידומי מכירות" או "ספאם".</div></div>
+</div></section>
+
+<section class="step"><div class="num">2</div><div>
+  <h2>מוסיפים עובד</h2>
+  <p>במסך <b class="k">עובדים</b> לוחצים <b class="k">עובד חדש</b>, כותבים את שם העובד ובוחרים את השפה שלו, למשל תאילנדית, רוסית, ערבית או אמהרית.</p>
+  <ol><li>מתקבלים קוד בן 6 ספרות, קישור וברקוד.</li><li>לוחצים <b class="k">שליחה בוואטסאפ</b>, וההזמנה נשלחת לעובד.</li></ol>
+  <div class="tip"><svg class="i"><use href="#info"/></svg><div>יש לכם כמה אתרים או חוות? ב"הגדרות" מוסיפים אתרי עבודה, ומשייכים כל עובד לאתר שלו.</div></div>
+</div></section>
+
+<section class="step"><div class="num">3</div><div>
+  <h2>העובד מצטרף בלחיצה</h2>
+  <p>העובד פותח את הקישור בטלפון. המסך מופיע לו כבר בשפה שלו, והוא לוחץ על כפתור ההצטרפות. אין צורך בהרשמה, בסיסמה או בהורדה מחנות האפליקציות.</p>
+  <ol><li>כדאי לבקש מהעובד להוסיף את האפליקציה למסך הבית, כמו אפליקציה רגילה.</li><li>כדאי לבקש ממנו גם ללחוץ על הכפתור להפעלת התראות שמופיע במסך הראשי, כדי שכל הודעה שלכם תקפוץ לו בטלפון.</li></ol>
+</div></section>
+
+<section class="step"><div class="num">4</div><div>
+  <h2>שולחים הודעה ראשונה</h2>
+  <p>במסך <b class="k">הודעות</b> בוחרים את העובד וכותבים בעברית. העובד מקבל את ההודעה בשפה שלו, ותשובה שהוא כותב מגיעה אליכם בעברית.</p>
+  <ol><li>אפשר גם להקליט הודעה קולית, או לצלם תמונה ולסמן עליה באדום איפה עובדים.</li>
+  <li>כדאי לפרסם הדרכת בטיחות ראשונה: במסך <b class="k">נהלים</b> בוחרים תבנית מוכנה, למשל עבודה בחום, מתאימים אותה לעסק ומפרסמים. כל עובד חותם "קראתי והבנתי" בשפה שלו.</li></ol>
+</div></section>
+
+<section class="step"><div class="num">5</div><div>
+  <h2>מפעילים התראות ותזכורות</h2>
+  <p>ב<b class="k">הגדרות</b> לוחצים <b class="k">הפעלת התראות במכשיר הזה</b>. מעכשיו הודעה מעובד וקריאת חירום יקפיצו לכם התראה, גם כשהמערכת סגורה.</p>
+  <ol><li>באותו מסך מפעילים <b class="k">תזכורות אוטומטיות</b>: תזכורת לעובד שלא החתים כניסה עד שעה מסוימת, ולעובד שלא חתם על הדרכה.</li>
+  <li>בסוף החודש, במסך <b class="k">נוכחות</b>, לוחצים <b class="k">דוח חודשי</b> ומקבלים דף מסודר לכל עובד, להדפסה או לשמירה כ־PDF.</li></ol>
+</div></section>
+
+<h3 class="sec">שאלות נפוצות</h3>
+<div class="faq">
+  <details open><summary>כמה זה עולה?</summary><p>אפשר להתחיל בחינם עם מספר קטן של עובדים. עסק עם יותר עובדים עובר למנוי חודשי. הפרטים מופיעים במערכת, ב"הגדרות", תחת "המנוי".</p></details>
+  <details><summary>איזה טלפון העובד צריך?</summary><p>כל סמארטפון עם דפדפן ואינטרנט, אנדרואיד או אייפון. לא מורידים כלום מחנות האפליקציות. באייפון ההתראות עובדות אחרי הוספה למסך הבית.</p></details>
+  <details><summary>כמה מדויק התרגום?</summary><p>התרגום אוטומטי ומדויק ברוב המקרים, אבל עלול לטעות. בהוראות בטיחות חשובות, כדאי לוודא גם בעל פה שהעובד הבין.</p></details>
+  <details><summary>מה קורה בקריאת חירום?</summary><p>לעובד יש כפתור חירום. כשהוא לוחץ עליו, אתם מקבלים התראה עם שם העובד, המיקום שלו וכפתור חיוג.</p></details>
+  <details><summary>אפשר להוסיף מנהל נוסף?</summary><p>כן. ב"הגדרות" מופיע קוד מנהלים. המנהל הנוסף נכנס עם המייל שלו, בוחר "הצטרפות כמנהל" ומקליד את הקוד.</p></details>
+  <details><summary>מה עם עובד שעזב?</summary><p>בכרטיס העובד מורידים את הסימון "עובד פעיל". ההיסטוריה שלו נשמרת, והוא לא נספר במכסת העובדים של המסלול.</p></details>
+</div>
+
+<div class="cta"><div><h4>מוכנים להתחיל?</h4><p>הכניסה הראשונה לוקחת פחות מדקה.</p></div><div class="bt"><a class="btn pri" href="./">כניסה למערכת</a><a class="btn out" href="landing.html">על המערכת</a></div></div>
+</div></main>
+<footer>WorkTranslate · ניהול עובדים בכל שפה</footer>
+<button class="btn out print" onclick="print()"><svg class="i"><use href="#print"/></svg>הדפסת המדריך</button>
+</body></html>
