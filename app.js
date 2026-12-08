@@ -250,7 +250,7 @@ function mgrLogin() {
 async function mgrStart() {
   document.documentElement.dir = "rtl"; document.documentElement.lang = "he";
   const { data: { user } } = await sb.auth.getUser(); if (!user) return mgrLogin(); M.me = user;
-  const mine = ok(await sb.from("wt_managers").select("company_id,name,role,wt_companies(id,name,mgr_code,plan,config,paid_until,rem)").eq("user_id", user.id));
+  const mine = ok(await sb.from("wt_managers").select("company_id,name,role,wt_companies(id,name,mgr_code,plan,config,paid_until,rem,plan_max)").eq("user_id", user.id));
   if (!mine.length) return mgrSetup();
   const pick = ls.get("wt_co"); const row = mine.find(r => r.company_id === pick) || mine[0];
   M.co = row.wt_companies; M.role = row.role; M.myName = row.name; M.all = mine; M.cfg = M.co.config || {};
@@ -300,6 +300,12 @@ const wById = id => (M.allW || M.workers).find(w => w.id === id);
 const siteName = id => (M.sites || []).find(x => x.id === id)?.name || "";
 const siteOpts = sel => `<option value="">ללא אתר</option>${(M.sites || []).map(x => `<option value="${x.id}" ${x.id === sel ? "selected" : ""}>${esc(x.name)}</option>`).join("")}`;
 const isPaid = () => M.co?.plan === "pro" && (!M.co.paid_until || M.co.paid_until >= today());
+const tiers = () => (M.planCfg?.tiers || []).slice().sort((a, b) => (a.max ?? 1e9) - (b.max ?? 1e9));
+const tierFor = n => tiers().find(t => t.max == null || n <= t.max) || tiers().slice(-1)[0];
+const tierName = t => !t ? "" : t.max == null ? `מעל ${tiers().filter(x => x.max != null).slice(-1)[0]?.max ?? 0} עובדים` : `עד ${t.max} עובדים`;
+const freeN = () => M.planCfg?.free_workers ?? 2;
+const capNow = () => isPaid() ? (M.co.plan_max ?? Infinity) : freeN();
+const activeN = () => (M.allW || M.workers || []).filter(w => w.active).length;
 async function loadPlan() { try { M.planCfg = (ok(await sb.from("wt_settings").select("val").eq("key", "plan")))[0]?.val || {}; } catch { M.planCfg = {}; } }
 const actLangs = () => [...new Set(M.workers.filter(w => w.active && w.lang).map(w => w.lang))];
 
@@ -387,7 +393,7 @@ VIEWS.home = async v => {
   const st = w => { const l = last[w.id]; if (!w.joined_at) return `<span class="pill wait">ממתין להצטרפות · ${w.invite_code}</span>`;
     if (!l) return `<span class="pill">לא החתים</span>`; return l.kind === "in" ? `<span class="pill on">בעבודה מ־${fmtT(l.at)}</span>` : `<span class="pill">סיים ב־${fmtT(l.at)}</span>`; };
   v.innerHTML = `${sos.length ? `<div class="alert">${I("alert")}<div><b>${sos.length} קריאות חירום ב־24 השעות האחרונות</b><small>${sos.map(s => esc(wById(s.worker_id)?.name || "")).join(", ")}</small></div></div>` : ""}
-    ${M.co.plan === "pro" && !isPaid() ? `<div class="note nbar warnb">${I("alert")}<div><b>המנוי הסתיים</b><small>העובדים הקיימים ממשיכים לעבוד. כדי להוסיף עובדים מעבר ל־${M.planCfg?.free_workers ?? 3}, יש לחדש את המנוי.</small></div><button class="btn pri sm" id="renew">חידוש</button></div>` : ""}
+    ${M.co.plan === "pro" && !isPaid() ? `<div class="note nbar warnb">${I("alert")}<div><b>המנוי הסתיים</b><small>העובדים הקיימים ממשיכים לעבוד. כדי להוסיף עובדים מעבר ל־${freeN()}, יש לחדש את המנוי.</small></div><button class="btn pri sm" id="renew">חידוש</button></div>` : ""}
     ${pushState() === "default" && !ls.get("wt_nb_hide") ? `<div class="note nbar">${I("bell")}<div><b>הפעלת התראות</b><small>קבל התראה על כל הודעה מעובד וקריאת חירום, גם כשהמערכת סגורה.</small></div><button class="btn pri sm" id="nbon">הפעלה</button><button class="btn ghost icon sm" id="nbx" title="סגירה">${I("x")}</button></div>` : ""}
     <div class="kpis">${kpi("users", `${inNow.length}<i>/${act.length}</i>`, "בעבודה עכשיו", "teal")}${kpi("msg", Object.values(unread).reduce((a, b) => a + b, 0), "הודעות שלא נקראו")}
       ${kpi("tasks", `${tDone}<i>/${tasks.length}</i>`, "משימות שבוצעו היום")}${kpi("pen", needSign, "חתימות חסרות", needSign ? "warn" : "")}</div>
@@ -658,8 +664,8 @@ VIEWS.set = async v => {
       <div class="remrow"><label class="chk"><input type="checkbox" id="rs" ${M.co.rem?.sign ? "checked" : ""}> עובד שלא חתם על מסמך או הדרכה, תזכורת בשעה</label><input type="time" id="rst" value="${esc(M.co.rem?.sign_time || "12:00")}"></div>
       <div class="days">${["א", "ב", "ג", "ד", "ה", "ו", "ש"].map((d, i) => `<label class="dchk"><input type="checkbox" data-dd="${i}" ${(M.co.rem?.days || [0, 1, 2, 3, 4]).includes(i) ? "checked" : ""}><span>${d}</span></label>`).join("")}</div>
       <button class="btn pri" id="rsv">${I("save")} שמירת התזכורות</button></div></section>
-    <section class="panel"><div class="ph"><h2>המנוי</h2></div><div class="pb">${isPaid() ? `<div class="note ok">${I("check")}<div><b>מנוי פעיל</b><br>${M.co.paid_until ? `בתוקף עד ${new Date(M.co.paid_until).toLocaleDateString("he-IL")}` : "ללא הגבלת זמן"}. אין הגבלה על מספר העובדים.</div></div>`
-      : `<p>מסלול חינם: עד <b>${M.planCfg?.free_workers ?? 3}</b> עובדים פעילים.</p><p class="muted">במנוי אין הגבלה על מספר העובדים.${M.planCfg?.price ? ` המחיר: ${esc(String(M.planCfg.price))} ₪ לחודש.` : ""}</p><button class="btn pri" id="upg">${I("briefcase")} שדרוג למנוי</button>`}</div></section>
+    <section class="panel"><div class="ph"><h2>המנוי</h2></div><div class="pb">${isPaid() ? `<div class="note ok">${I("check")}<div><b>מנוי פעיל · ${M.co.plan_max == null ? "ללא הגבלת עובדים" : `עד ${M.co.plan_max} עובדים`}</b><br>${M.co.paid_until ? `בתוקף עד ${new Date(M.co.paid_until).toLocaleDateString("he-IL")}` : "ללא הגבלת זמן"}. כרגע ${activeN()} עובדים פעילים.</div></div>${M.co.plan_max != null ? `<button class="btn" id="upg">${I("briefcase")} מעבר למדרגה גדולה יותר</button>` : ""}`
+      : `<p>מסלול חינם: עד <b>${freeN()}</b> עובדים פעילים. כרגע ${activeN()} עובדים פעילים.</p>${tiersTable()}<button class="btn pri" id="upg">${I("briefcase")} שדרוג למנוי</button>`}</div></section>
     <section class="panel"><div class="ph"><h2>עזרה וחשבון</h2></div><div class="pb btns"><button class="btn" id="hp">${I("help")} הוראות שימוש</button><a class="btn" href="landing.html" target="_blank">${I("globe")} אודות המערכת</a><button class="btn danger" id="out">${I("logout")} התנתקות</button></div></section></div>
     <p class="foot">WorkTranslate · ${isPaid() ? "מנוי פעיל" : "מסלול חינמי"}</p>`;
   $("#sv").onclick = async () => { ok(await sb.from("wt_companies").update({ name: $("#cn").value.trim() || M.co.name }).eq("id", M.co.id)); M.co.name = $("#cn").value.trim() || M.co.name; toast("נשמר"); mgrRender(true); };
@@ -675,35 +681,44 @@ VIEWS.set = async v => {
 };
 
 /* ---------- מנוי ---------- */
+const tiersTable = (sel) => `<div class="tiers">${tiers().map(t => `<label class="tier ${sel && sel === t ? "on" : ""}"><input type="radio" name="tier" value="${t.max ?? ""}" ${sel && sel === t ? "checked" : ""}><span>${tierName(t)}</span><b>${esc(String(t.price))} ₪<small> לחודש</small></b></label>`).join("")}</div>`;
 async function upgradeSheet(limitHit) {
   const pc = M.planCfg || {}; let pend = [];
   try { pend = ok(await sb.from("wt_upgrades").select("id,created_at").eq("company_id", M.co.id).is("handled_at", null)); } catch {}
-  sheet("שדרוג למנוי", `${limitHit ? `<div class="note">${I("alert")}<div>במסלול החינמי אפשר עד ${pc.free_workers ?? 3} עובדים פעילים. כדי להוסיף עובד, אפשר לשדרג למנוי, או להעביר עובד שכבר לא עובד ל"לא פעיל".</div></div>` : ""}
-    <div class="plan"><div><small>מנוי חודשי</small><b>${esc(String(pc.price ?? ""))} ₪</b><span>לחודש, לעסק</span></div><ul><li>${I("check")} עובדים ללא הגבלה</li><li>${I("check")} כל האפשרויות: קול, תמונות, הדרכות, דוחות ותזכורות</li><li>${I("check")} תמיכה אישית</li></ul></div>
+  const need = Math.max(activeN() + (limitHit ? 1 : 0), isPaid() && M.co.plan_max != null ? M.co.plan_max + 1 : 0, freeN() + 1); const rec = tierFor(need);
+  sheet("שדרוג למנוי", `${limitHit ? `<div class="note">${I("alert")}<div>${isPaid() ? `המנוי הנוכחי מאפשר עד ${M.co.plan_max} עובדים פעילים.` : `במסלול החינמי אפשר עד ${freeN()} עובדים פעילים.`} כדי להוסיף עובד, אפשר לעבור למדרגה גדולה יותר, או לסמן עובד שכבר לא עובד כ"לא פעיל".</div></div>` : ""}
+    <p class="muted">המחיר לפי מספר העובדים הפעילים. כל האפשרויות כלולות בכל מדרגה: קול, תמונות, הדרכות, דוחות ותזכורות. כרגע יש לך ${activeN()} עובדים פעילים.</p>${tiersTable(rec)}
     <h4>איך משלמים</h4><p>${esc(pc.pay || "")}</p><p class="muted">אחרי התשלום לוחצים "שלחתי תשלום", והמנוי נפתח בהקדם.</p>
     ${pend.length ? `<div class="note ok">${I("check")}<div>הבקשה שלך התקבלה ב־${fmtD(pend[0].created_at)} וממתינה לאישור.</div></div>` : `<label>פרטים לזיהוי התשלום (שם המשלם, 4 ספרות אחרונות של הטלפון וכדומה)<input id="un"></label>
     <div class="sfoot"><button class="btn pri" id="us">${I("send")} שלחתי תשלום, הפעילו לי מנוי</button></div>`}`, (o, close) => {
+    $$("input[name=tier]", o).forEach(x => x.onchange = () => $$(".tier", o).forEach(l => l.classList.toggle("on", l.contains(x) && x.checked)));
     if ($("#us", o)) $("#us", o).onclick = async () => { $("#us", o).disabled = true;
-      try { const r = ok(await sb.from("wt_upgrades").insert({ company_id: M.co.id, name: M.myName, note: $("#un", o).value.trim() || null }).select("id").single()); ping("upgrade", r.id); close(); toast("הבקשה נשלחה. המנוי יופעל אחרי אישור התשלום"); }
+      const v = $("input[name=tier]:checked", o)?.value; const t = tiers().find(x => String(x.max ?? "") === v) || rec;
+      try { const r = ok(await sb.from("wt_upgrades").insert({ company_id: M.co.id, name: M.myName, note: $("#un", o).value.trim() || null, tier_max: t.max ?? null, price: t.price }).select("id").single()); ping("upgrade", r.id); close(); toast("הבקשה נשלחה. המנוי יופעל אחרי אישור התשלום"); }
       catch (e) { toast(e.message, true); $("#us", o).disabled = false; } };
   });
 }
 async function adminPanel(box) {
-  const [cos, ups] = await Promise.all([sb.from("wt_companies").select("id,name,plan,paid_until,created_at").order("created_at", { ascending: false }).then(ok), sb.from("wt_upgrades").select("*").is("handled_at", null).order("created_at").then(ok)]);
+  const [cos, ups] = await Promise.all([sb.from("wt_companies").select("id,name,plan,paid_until,plan_max,created_at").order("created_at", { ascending: false }).then(ok), sb.from("wt_upgrades").select("*").is("handled_at", null).order("created_at").then(ok)]);
   const pc = M.planCfg || {}; const cName = id => cos.find(c => c.id === id)?.name || "";
-  const st = c => c.plan === "pro" ? (c.paid_until && c.paid_until < today() ? `<span class="pill wait">פג ב־${new Date(c.paid_until).toLocaleDateString("he-IL")}</span>` : `<span class="pill on">מנוי${c.paid_until ? " עד " + new Date(c.paid_until).toLocaleDateString("he-IL") : ""}</span>`) : `<span class="pill">חינם</span>`;
+  const st = c => c.plan === "pro" ? (c.paid_until && c.paid_until < today() ? `<span class="pill wait">פג ב־${new Date(c.paid_until).toLocaleDateString("he-IL")}</span>` : `<span class="pill on">${c.plan_max == null ? "ללא הגבלה" : "עד " + c.plan_max} · ${c.paid_until ? "עד " + new Date(c.paid_until).toLocaleDateString("he-IL") : "ללא תפוגה"}</span>`) : `<span class="pill">חינם</span>`;
+  const tOpts = sel => tiers().map(t => `<option value="${t.max ?? ""}" ${String(t.max ?? "") === String(sel ?? "") ? "selected" : ""}>${tierName(t)} · ${t.price} ₪</option>`).join("");
   box.innerHTML = `<section class="panel adm"><div class="ph"><h2>${I("briefcase")} מנויים (רק לך)</h2></div><div class="pb">
-    ${ups.length ? `<h4>בקשות שממתינות (${ups.length})</h4><div class="list">${ups.map(u => `<div class="li static"><span class="av sq">${I("bell")}</span><div class="lt"><b>${esc(cName(u.company_id))}</b><small>${esc(u.name || "")}${u.note ? " · " + esc(u.note) : ""} · ${fmtD(u.created_at)} ${fmtT(u.created_at)}</small></div><button class="btn pri sm" data-act="${u.company_id}" data-m="1">הפעלה לחודש</button><button class="btn sm" data-rej="${u.id}">דחייה</button></div>`).join("")}</div>` : `<p class="muted">אין בקשות חדשות.</p>`}
-    <h4>כל העסקים (${cos.length})</h4><table class="grid"><thead><tr><th>עסק</th><th>מצב</th><th></th></tr></thead><tbody>${cos.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${st(c)}</td><td class="end"><button class="btn sm" data-act="${c.id}" data-m="1">+ חודש</button><button class="btn sm" data-act="${c.id}" data-m="12">+ שנה</button>${c.plan === "pro" ? `<button class="btn sm ghost" data-off="${c.id}">ביטול</button>` : ""}</td></tr>`).join("")}</tbody></table>
-    <h4>הגדרות המסלול</h4><div class="row2"><label>עובדים בחינם<input type="number" id="pf" min="0" value="${esc(String(pc.free_workers ?? 3))}"></label><label>מחיר לחודש (₪)<input type="number" id="pp" min="0" value="${esc(String(pc.price ?? 99))}"></label></div>
+    ${ups.length ? `<h4>בקשות שממתינות (${ups.length})</h4><div class="list">${ups.map(u => `<div class="li static"><span class="av sq">${I("bell")}</span><div class="lt"><b>${esc(cName(u.company_id))}</b><small>${u.price ? `${u.tier_max == null ? "ללא הגבלה" : "עד " + u.tier_max + " עובדים"} · ${u.price} ₪ · ` : ""}${esc(u.name || "")}${u.note ? " · " + esc(u.note) : ""} · ${fmtD(u.created_at)} ${fmtT(u.created_at)}</small></div><button class="btn pri sm" data-act="${u.company_id}" data-m="1" data-t="${u.tier_max ?? ""}">הפעלה לחודש</button><button class="btn sm" data-rej="${u.id}">דחייה</button></div>`).join("")}</div>` : `<p class="muted">אין בקשות חדשות.</p>`}
+    <h4>כל העסקים (${cos.length})</h4><table class="grid"><thead><tr><th>עסק</th><th>מצב</th><th></th></tr></thead><tbody>${cos.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${st(c)}</td><td class="end"><select class="tsel" data-ts="${c.id}">${tOpts(c.plan === "pro" ? c.plan_max : tiers()[0]?.max)}</select><button class="btn sm" data-act="${c.id}" data-m="1">+ חודש</button><button class="btn sm" data-act="${c.id}" data-m="12">+ שנה</button>${c.plan === "pro" ? `<button class="btn sm ghost" data-off="${c.id}">ביטול</button>` : ""}</td></tr>`).join("")}</tbody></table>
+    <h4>הגדרות המסלול</h4><label>עובדים בחינם<input type="number" id="pf" min="0" value="${esc(String(freeN()))}"></label>
+    <div class="trows">${[...tiers(), {}, {}].slice(0, Math.max(tiers().length + 1, 5)).map((t, i) => `<div class="row2"><label>${i ? "" : "עד כמה עובדים (ריק = ללא הגבלה)"}<input type="number" min="1" data-tm="${i}" value="${t.max ?? ""}" ${t.price == null ? `placeholder="מדרגה נוספת"` : ""}></label><label>${i ? "" : "מחיר לחודש (₪)"}<input type="number" min="0" data-tp="${i}" value="${t.price ?? ""}"></label></div>`).join("")}</div>
     <label>איך משלמים (הלקוח רואה את זה)<input id="pw" value="${esc(pc.pay || "")}"></label><button class="btn" id="psv">${I("save")} שמירת ההגדרות</button></div></section>`;
   const addM = (d, m) => { const x = new Date((d && d >= today() ? d : today()) + "T12:00:00"); x.setMonth(x.getMonth() + m); return x.toLocaleDateString("en-CA"); };
   $$("[data-act]", box).forEach(b => b.onclick = async () => { const c = cos.find(x => x.id === b.dataset.act); const until = addM(c.plan === "pro" ? c.paid_until : null, +b.dataset.m);
-    try { ok(await sb.from("wt_companies").update({ plan: "pro", paid_until: until }).eq("id", c.id)); await sb.from("wt_upgrades").update({ handled_at: new Date().toISOString() }).eq("company_id", c.id).is("handled_at", null);
-      if (c.id === M.co.id) { M.co.plan = "pro"; M.co.paid_until = until; } toast(`המנוי של ${c.name} פעיל עד ${new Date(until).toLocaleDateString("he-IL")}`); mgrRender(true); } catch (e) { toast(e.message, true); } });
+    const tv = b.dataset.t !== undefined ? b.dataset.t : $(`[data-ts="${c.id}"]`, box)?.value; const plan_max = tv === "" || tv == null ? null : +tv;
+    try { ok(await sb.from("wt_companies").update({ plan: "pro", paid_until: until, plan_max }).eq("id", c.id)); await sb.from("wt_upgrades").update({ handled_at: new Date().toISOString() }).eq("company_id", c.id).is("handled_at", null);
+      if (c.id === M.co.id) { M.co.plan = "pro"; M.co.paid_until = until; M.co.plan_max = plan_max; } toast(`המנוי של ${c.name} פעיל עד ${new Date(until).toLocaleDateString("he-IL")}, ${plan_max == null ? "ללא הגבלת עובדים" : "עד " + plan_max + " עובדים"}`); mgrRender(true); } catch (e) { toast(e.message, true); } });
   $$("[data-rej]", box).forEach(b => b.onclick = async () => { if (!confirm("לדחות את הבקשה?")) return; ok(await sb.from("wt_upgrades").update({ handled_at: new Date().toISOString() }).eq("id", b.dataset.rej)); mgrRender(true); });
-  $$("[data-off]", box).forEach(b => b.onclick = async () => { if (!confirm("לבטל את המנוי ולהחזיר למסלול החינמי?")) return; ok(await sb.from("wt_companies").update({ plan: "free", paid_until: null }).eq("id", b.dataset.off)); if (b.dataset.off === M.co.id) { M.co.plan = "free"; M.co.paid_until = null; } mgrRender(true); });
-  $("#psv", box).onclick = async () => { const val = { free_workers: +$("#pf", box).value || 0, price: +$("#pp", box).value || 0, pay: $("#pw", box).value.trim() };
+  $$("[data-off]", box).forEach(b => b.onclick = async () => { if (!confirm("לבטל את המנוי ולהחזיר למסלול החינמי?")) return; ok(await sb.from("wt_companies").update({ plan: "free", paid_until: null, plan_max: null }).eq("id", b.dataset.off)); if (b.dataset.off === M.co.id) { M.co.plan = "free"; M.co.paid_until = null; M.co.plan_max = null; } mgrRender(true); });
+  $("#psv", box).onclick = async () => { const rows = $$("[data-tm]", box).map(x => ({ max: x.value === "" ? null : +x.value, price: $(`[data-tp="${x.dataset.tm}"]`, box).value })).filter(t => t.price !== "").map(t => ({ max: t.max, price: +t.price }));
+    if (rows.filter(t => t.max == null).length > 1) return toast("רק מדרגה אחת יכולה להיות ללא הגבלה", true);
+    const val = { free_workers: +$("#pf", box).value || 0, tiers: rows, pay: $("#pw", box).value.trim() };
     try { ok(await sb.from("wt_settings").upsert({ key: "plan", val })); M.planCfg = val; toast("ההגדרות נשמרו"); } catch (e) { toast(e.message, true); } };
 }
 
@@ -838,8 +853,8 @@ function showHelp() {
   <h4>התראות לטלפון</h4><p>במסך "הגדרות" לוחצים "הפעלת התראות במכשיר הזה" ומאשרים. מעכשיו כל הודעה מעובד, הודעה קולית או קריאת חירום מקפיצה התראה, גם כשהמערכת סגורה, ותוכן ההודעה כבר מתורגם לעברית. צריך להפעיל בכל מכשיר בנפרד: בטלפון ובמחשב. העובד מקבל במסך הראשי כפתור "הפעלת התראות", ואז מקבל התראה על כל הודעה, משימה או הדרכה חדשה בשפה שלו. באייפון ההתראות עובדות רק אחרי "הוספה למסך הבית".</p>
   <h4>אתרי עבודה</h4><p>לעסק עם כמה אתרים, חוות או סניפים: ב"הגדרות", תחת "אתרי עבודה", מוסיפים אתרים, ובכרטיס של כל עובד בוחרים את האתר שלו. בראש המסך מופיעה בחירה "כל האתרים" או אתר מסוים, ואז הסקירה, העובדים, ההודעות, המשימות, הנוכחות והדוח החודשי מציגים רק את העובדים של האתר. "הודעה לכולם" כשאתר מסוים נבחר מאפשרת לשלוח רק לעובדי האתר.</p>
   <h4>תזכורות אוטומטיות</h4><p>ב"הגדרות", תחת "תזכורות אוטומטיות", בוחרים: תזכורת לעובד שלא החתים כניסה עד שעה מסוימת, ותזכורת לעובד שלא חתם על מסמך או הדרכה. בוחרים שעה וימים ולוחצים "שמירת התזכורות". העובד מקבל את התזכורת בשפה שלו, בהודעה ובהתראה לטלפון, פעם אחת ביום לכל היותר.</p>
-  <h4>המנוי</h4><p>במסלול החינמי אפשר מספר מוגבל של עובדים פעילים. ב"הגדרות", תחת "המנוי", לוחצים "שדרוג למנוי", משלמים לפי ההוראות ולוחצים "שלחתי תשלום". אחרי אישור התשלום המנוי נפתח, ואין הגבלה על מספר העובדים. עובד שכבר לא עובד אפשר לסמן "לא פעיל", והוא לא נספר.</p>
-  ${M.admin ? `<h4>ניהול מנויים (רק לך)</h4><p>בראש מסך "בונה" מופיעות בקשות המנוי החדשות, ומקבלים עליהן גם התראה לטלפון. אחרי שהתשלום הגיע, לוחצים "הפעלה לחודש". בטבלת העסקים אפשר להאריך בחודש או בשנה, או לבטל. ב"הגדרות המסלול" משנים את מספר העובדים בחינם, את המחיר ואת הוראות התשלום שהלקוח רואה.</p>` : ""}
+  <h4>המנוי</h4><p>המחיר נקבע לפי מספר העובדים הפעילים, וכל האפשרויות כלולות בכל מדרגה. במסלול החינמי אפשר מספר קטן של עובדים. ב"הגדרות", תחת "המנוי", לוחצים "שדרוג למנוי", בוחרים מדרגה, משלמים לפי ההוראות ולוחצים "שלחתי תשלום". אחרי אישור התשלום המנוי נפתח. עובד שכבר לא עובד אפשר לסמן "לא פעיל", והוא לא נספר.</p>
+  ${M.admin ? `<h4>ניהול מנויים (רק לך)</h4><p>בראש מסך "בונה" מופיעות בקשות המנוי החדשות, ומקבלים עליהן גם התראה לטלפון. ליד כל בקשה רואים את המדרגה שהלקוח בחר ואת המחיר. אחרי שהתשלום הגיע, לוחצים "הפעלה לחודש". בטבלת העסקים בוחרים מדרגה ומאריכים בחודש או בשנה, או מבטלים. ב"הגדרות המסלול" משנים את מספר העובדים בחינם, את המדרגות והמחירים, ואת הוראות התשלום שהלקוח רואה.</p>` : ""}
   <h4>8. מנהלים נוספים</h4><p>במסך "הגדרות" מופיע קוד מנהלים. מנהל נוסף נכנס עם המייל שלו, בוחר "הצטרפות כמנהל" ומקליד את הקוד.</p>
   <h4>9. כניסה למערכת</h4><p>מקלידים מייל ולוחצים "שליחת מייל כניסה". במייל שמגיע לוחצים על הקישור, והמערכת נפתחת מחוברת.</p>
   <h4>10. טפסים מותאמים</h4><p>אם הוגדרו לעסק טפסים, למשל בדיקת ציוד יומית, העובד ממלא אותם בטלפון בשפה שלו. במסך "טפסים" רואים את כל המילויים, והתשובות החופשיות מתורגמות לעברית. אפשר לייצא לאקסל.</p>
