@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WorkTranslate — לדבר עם כל עובד בשפה שלו</title>
+<meta name="description" content="אפליקציה למעסיקים של עובדים זרים: הודעות, משימות, נהלים עם חתימה, נוכחות עם מיקום וכפתור חירום. אתה כותב בעברית, כל עובד קורא בשפה שלו.">
+<meta name="theme-color" content="#0b2545"><link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}body{margin:0;font:17px/1.6 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#0f1f33;background:#f4f8fa}
+a{color:inherit}.w{max-width:1040px;margin:0 auto;padding:0 20px}
+header{background:radial-gradient(circle at 70% 0,#1d4e89,#0b2545 70%);color:#fff;padding:22px 0 70px;overflow:hidden}
+nav{display:flex;align-items:center;gap:10px}nav img{width:42px;height:42px;border-radius:11px}nav b{font-size:20px;flex:1}
+.btn{display:inline-block;background:linear-gradient(135deg,#2dd4bf,#0d9488);color:#fff;font-weight:800;padding:14px 26px;border-radius:14px;text-decoration:none;box-shadow:0 10px 24px rgba(13,148,136,.35)}
+.btn.sec{background:rgba(255,255,255,.12);box-shadow:none;border:1px solid rgba(255,255,255,.35)}
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:30px;align-items:center;margin-top:40px}
+.hero h1{font-size:44px;line-height:1.15;margin:0 0 14px}.hero h1 em{font-style:normal;color:#2dd4bf}.hero p{font-size:19px;opacity:.88;margin:0 0 24px}
+.cta{display:flex;gap:10px;flex-wrap:wrap}
+.phone{background:#fff;border-radius:30px;padding:14px;box-shadow:0 30px 60px rgba(0,0,0,.35);max-width:330px;margin:auto;color:#0f1f33}
+.phone .h{background:#0b2545;color:#fff;border-radius:18px 18px 0 0;padding:10px 14px;font-weight:700;font-size:15px}
+.phone .b{background:#e7eef2;padding:12px;display:flex;flex-direction:column;gap:8px;border-radius:0 0 18px 18px;font-size:15px}
+.m{background:#fff;border-radius:14px;padding:8px 11px;max-width:85%}.m.o{background:#d1f5ef;align-self:flex-start}.m.i{align-self:flex-end}.m small{display:block;color:#5b6b7d;font-size:11px}
+section{padding:60px 0}h2{font-size:32px;text-align:center;margin:0 0 10px}.lead{text-align:center;color:#5b6b7d;max-width:640px;margin:0 auto 34px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.f{background:#fff;border-radius:18px;padding:22px;box-shadow:0 4px 16px rgba(11,37,69,.06)}.f .i{font-size:34px}.f h3{margin:6px 0;font-size:19px}.f p{margin:0;color:#5b6b7d;font-size:15.5px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:s}.st{background:#fff;border-radius:18px;padding:22px;position:relative}
+.st:before{counter-increment:s;content:counter(s);position:absolute;top:-16px;right:20px;width:36px;height:36px;border-radius:50%;background:#14b8a6;color:#fff;font-weight:800;display:grid;place-items:center}
+.who{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}.who span{background:#fff;border-radius:30px;padding:10px 18px;box-shadow:0 2px 8px rgba(11,37,69,.06)}
+.flags{font-size:30px;text-align:center;letter-spacing:4px}
+.end{background:#0b2545;color:#fff;text-align:center;border-radius:26px;padding:44px 20px}.end p{opacity:.85}
+footer{text-align:center;color:#5b6b7d;padding:30px;font-size:14px}
+@media(max-width:820px){.hero,.grid,.steps{grid-template-columns:1fr}.hero h1{font-size:34px}}
+</style></head><body>
+<header><div class="w"><nav><img src="icon-192.png" alt=""><b>WorkTranslate</b><a class="btn sec" href="./?mgr">כניסת מנהלים</a></nav>
+<div class="hero"><div><h1>אתה כותב בעברית.<br><em>כל עובד קורא בשפה שלו.</em></h1>
+<p>אפליקציה אחת למעסיקים של עובדים זרים: הודעות, משימות, נהלי בטיחות עם חתימה, החתמת נוכחות עם מיקום, וכפתור חירום. בלי לדעת תאילנדית, רוסית או אמהרית.</p>
+<div class="cta"><a class="btn" href="./?mgr">להתחיל בחינם</a><a class="btn sec" href="#how">איך זה עובד?</a></div></div>
+<div class="phone"><div class="h">💬 סומצ'אי 🇹🇭</div><div class="b">
+<div class="m o">שים את התפוזים בארגזים הכחולים, ובסוף היום תביא למחסן<small>אתה · ✓✓ נקרא</small></div>
+<div class="m i">קיבלתי! אביא למחסן ✅<small>מתורגם מתאילנדית</small></div>
+<div class="m o">📋 נוהל בטיחות בסולם — נא לחתום<small>אתה</small></div>
+<div class="m i">✍️ קראתי והבנתי — סומצ'אי<small>08:12</small></div></div></div></div></div></header>
+
+<section><div class="w"><h2>כל מה שצריך כדי לנהל עובדים זרים</h2><p class="lead">בלי מתורגמנים ובלי אי־הבנות שעולות כסף</p>
+<div class="grid">
+<div class="f"><div class="i">💬</div><h3>צ'אט מתורגם</h3><p>כותבים בעברית, והעובד מקבל בשפה שלו. הוא עונה בשפה שלו, ואתה קורא בעברית. רואים ✓✓ כשהוא קרא.</p></div>
+<div class="f"><div class="i">📢</div><h3>הודעה לכולם</h3><p>הודעה אחת מגיעה לכל העובדים, כל אחד בשפה שלו, ורואים מי קרא ומי עוד לא.</p></div>
+<div class="f"><div class="i">✅</div><h3>משימות יומיות</h3><p>רשימת משימות לכל עובד או לכולם. העובד מסמן "בוצע", ואתה רואה מתי.</p></div>
+<div class="f"><div class="i">📋</div><h3>נהלים עם חתימה</h3><p>נהלי בטיחות ועבודה מתורגמים לכל עובד, עם חתימת "קראתי והבנתי" ודוח חתימות להדפסה.</p></div>
+<div class="f"><div class="i">🕒</div><h3>נוכחות עם מיקום</h3><p>העובד מחתים כניסה ויציאה בטלפון. אתה רואה שעות, מיקום על המפה וייצוא לאקסל.</p></div>
+<div class="f"><div class="i">🆘</div><h3>כפתור חירום</h3><p>לחיצה אחת של העובד, ואצלך מופיעה התראה אדומה עם השם, המיקום וכפתור חיוג.</p></div>
+</div></div></section>
+
+<section id="how" style="background:#e6f2f4"><div class="w"><h2>מתחילים בשלוש דקות</h2><p class="lead">בלי התקנות מסובכות, ולעובד אין צורך בסיסמה</p>
+<div class="steps"><div class="st"><h3>פותחים עסק</h3><p>נכנסים עם קוד שנשלח למייל, בלי סיסמה, וכותבים את שם העסק.</p></div>
+<div class="st"><h3>מוסיפים עובד</h3><p>שם ושפה, ומקבלים קישור הזמנה וקוד. שולחים לעובד בוואטסאפ.</p></div>
+<div class="st"><h3>מתחילים לדבר</h3><p>העובד לוחץ על הקישור, והאפליקציה נפתחת אצלו בשפה שלו. זהו.</p></div></div></div></section>
+
+<section><div class="w"><h2>למי זה מתאים?</h2><p class="lead">לכל מי שמעסיק עובדים שלא מדברים עברית</p>
+<div class="who"><span>🌾 חקלאות ופרדסים</span><span>🏗️ בנייה ושיפוצים</span><span>🏭 מפעלים ומחסנים</span><span>🍽️ מסעדות ומלונות</span><span>🧹 ניקיון ואחזקה</span><span>👵 סיעוד</span></div>
+<p class="lead" style="margin-top:30px">יותר מ־70 שפות, ביניהן:</p><div class="flags">🇹🇭 🇷🇺 🇺🇦 🇸🇦 🇪🇹 🇪🇷 🇮🇳 🇨🇳 🇵🇭 🇳🇵 🇱🇰 🇷🇴 🇲🇩 🇬🇧</div></div></section>
+
+<section><div class="w"><div class="end"><h2>שווה לנסות. זה בחינם.</h2><p>אפשר לפתוח עסק ולהוסיף עובדים בלי כרטיס אשראי.</p><a class="btn" href="./?mgr">להתחיל עכשיו</a></div></div></section>
+<footer>WorkTranslate · התרגום נעשה אוטומטית ועלול לטעות. בהוראות בטיחות חשובות, ודאו בעל פה שהעובד הבין.</footer>
+</body></html>
