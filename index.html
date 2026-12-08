@@ -181,6 +181,19 @@ input[type=color]{height:42px;padding:4px}
 .nbar{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 .nbar>div{flex:1}.nbar small{display:block;color:var(--mut)}
 .nbw{margin-bottom:14px;border-style:dashed}
+
+/* אתרים, תזכורות, מנוי */
+.sitef{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:#fff;height:38px;margin:0}
+.sitef .i{width:16px;height:16px;color:var(--acc)}.sitef select{border:0;background:none;padding:0;height:36px;font:inherit;font-size:14px;min-width:110px;margin:0}
+.remrow{display:flex;align-items:center;gap:12px;justify-content:space-between;margin-bottom:10px}.remrow .chk{margin:0;flex:1}.remrow input[type=time]{width:120px;margin:0}
+.days{display:flex;gap:6px;margin:6px 0 16px}.dchk{margin:0;cursor:pointer}.dchk input{display:none}
+.dchk span{display:inline-flex;width:36px;height:36px;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:50%;font-weight:600;color:var(--mut);background:#fff}
+.dchk input:checked+span{background:var(--navy);border-color:var(--navy);color:#fff}
+.plan{border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin:6px 0 10px;background:linear-gradient(180deg,#fff,#f8fafc)}
+.plan>div small{display:block;color:var(--mut);font-size:13px}.plan>div b{display:block;font-size:34px;color:var(--navy);line-height:1.1}.plan>div span{color:var(--mut);font-size:13px}
+.plan ul{list-style:none;margin:0;padding:0;flex:1;min-width:200px}.plan li{display:flex;gap:8px;align-items:center;margin:4px 0}.plan li .i{color:var(--ok);width:18px;height:18px}
+.adm{border-color:#c7d2fe}.adm .end{white-space:nowrap}.adm .end .btn{margin-inline-start:4px;display:inline-flex}.adm .li .btn{flex:none}
+.warnb{background:var(--warnbg);border-color:#fcd34d}.warnb .i{color:var(--warn)}
 </style></head>
 <body><div id="app"><div class="spin"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>

@@ -89,8 +89,21 @@ async function trTo(text, langs, silent) {
 }
 
 /* ---------- קול, תמונות והתראות ---------- */
-const extOf = type => /mp4|m4a|aac/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : /jpeg/.test(type) ? "jpg" : /png/.test(type) ? "png" : "webm";
+const extOf = type => /wav/.test(type) ? "wav" : /mp4|m4a|aac/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : /jpeg/.test(type) ? "jpg" : /png/.test(type) ? "png" : "webm";
 const toB64 = blob => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = rej; fr.readAsDataURL(blob); });
+// ממיר הקלטה ל-WAV מונו 16kHz — פורמט שהבינה המלאכותית מבינה תמיד ושכל טלפון מנגן
+async function toWav(blob) {
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  const buf = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close?.();
+  const rate = 16000, len = Math.ceil(buf.duration * rate);
+  const off = new OfflineAudioContext(1, len, rate); const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const dv = new DataView(new ArrayBuffer(44 + pcm.length * 2)); const w = (o, str) => [...str].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, "data"); dv.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
+  return new Blob([dv], { type: "audio/wav" });
+}
 async function upMedia(blob) {
   const type = (blob.type || "audio/webm").split(";")[0]; const path = `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${extOf(type)}`;
   const { error } = await sb.storage.from("wt-media").upload(path, blob, { contentType: type, upsert: false }); if (error) throw error;
@@ -108,7 +121,8 @@ async function recToggle(btn, onDone, msgs) {
   const tick = setInterval(() => { const sec = Math.floor((Date.now() - t0) / 1000); btn.dataset.t = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); if (sec >= 120) r.stop(); }, 250);
   r.ondataavailable = e => { if (e.data.size) ch.push(e.data); };
   r.onstop = () => { clearInterval(tick); stream.getTracks().forEach(x => x.stop()); REC.r = null; btn.classList.remove("rec"); btn.title = msgs.rec;
-    const blob = new Blob(ch, { type: (r.mimeType || mime || "audio/webm").split(";")[0] }); if (Date.now() - t0 > 800 && blob.size > 500) onDone(blob); };
+    const blob = new Blob(ch, { type: (r.mimeType || mime || "audio/webm").split(";")[0] }); if (Date.now() - t0 < 800 || blob.size < 500) return;
+    toWav(blob).then(onDone, () => onDone(blob)); };
   r.start(250);
 }
 const mediaHtml = m => `${m?.img ? `<a class="mimg" href="${esc(m.img)}" target="_blank" rel="noopener"><img src="${esc(m.img)}" loading="lazy" alt=""></a>` : ""}${m?.audio ? `<audio class="maud" controls preload="none" src="${esc(m.audio)}"></audio>` : ""}`;
@@ -236,12 +250,12 @@ function mgrLogin() {
 async function mgrStart() {
   document.documentElement.dir = "rtl"; document.documentElement.lang = "he";
   const { data: { user } } = await sb.auth.getUser(); if (!user) return mgrLogin(); M.me = user;
-  const mine = ok(await sb.from("wt_managers").select("company_id,name,role,wt_companies(id,name,mgr_code,plan,config)").eq("user_id", user.id));
+  const mine = ok(await sb.from("wt_managers").select("company_id,name,role,wt_companies(id,name,mgr_code,plan,config,paid_until,rem)").eq("user_id", user.id));
   if (!mine.length) return mgrSetup();
   const pick = ls.get("wt_co"); const row = mine.find(r => r.company_id === pick) || mine[0];
   M.co = row.wt_companies; M.role = row.role; M.myName = row.name; M.all = mine; M.cfg = M.co.config || {};
   try { M.admin = !!ok(await sb.rpc("wt_is_admin")); } catch { M.admin = false; } applyBrand(M.cfg);
-  await loadWorkers(); subscribeMgr(); mgrRender(); backfill(); if (pushState() === "granted") mgrPush(false);
+  M.site = ls.get("wt_site_" + M.co.id, ""); await Promise.all([loadWorkers(), loadPlan()]); subscribeMgr(); mgrRender(); backfill(); if (pushState() === "granted") mgrPush(false);
 }
 // השלמת תרגומים חסרים (עובד חדש או עובד שהחליף שפה) — רץ ברקע אצל המנהל
 async function mgrPush(say) {
@@ -277,8 +291,16 @@ function mgrSetup() {
   $("#jn").onclick = async () => { try { const id = ok(await sb.rpc("wt_join_manager", { code: $("#mc").value, mname: $("#mn2").value.trim() || "מנהל" })); ls.set("wt_co", id); mgrStart(); } catch (e) { toast("הקוד לא נמצא", true); } };
   $("#out").onclick = async () => { await sb.auth.signOut(); chooser(); };
 }
-async function loadWorkers() { M.workers = ok(await sb.from("wt_workers").select("*").eq("company_id", M.co.id).order("created_at")); }
-const wById = id => M.workers.find(w => w.id === id);
+async function loadWorkers() {
+  const [ws, sites] = await Promise.all([sb.from("wt_workers").select("*").eq("company_id", M.co.id).order("created_at").then(ok), sb.from("wt_sites").select("*").eq("company_id", M.co.id).order("created_at").then(ok).catch(() => [])]);
+  M.allW = ws; M.sites = sites; if (M.site && !sites.some(x => x.id === M.site)) M.site = "";
+  M.workers = M.site ? ws.filter(w => w.site_id === M.site) : ws;
+}
+const wById = id => (M.allW || M.workers).find(w => w.id === id);
+const siteName = id => (M.sites || []).find(x => x.id === id)?.name || "";
+const siteOpts = sel => `<option value="">ללא אתר</option>${(M.sites || []).map(x => `<option value="${x.id}" ${x.id === sel ? "selected" : ""}>${esc(x.name)}</option>`).join("")}`;
+const isPaid = () => M.co?.plan === "pro" && (!M.co.paid_until || M.co.paid_until >= today());
+async function loadPlan() { try { M.planCfg = (ok(await sb.from("wt_settings").select("val").eq("key", "plan")))[0]?.val || {}; } catch { M.planCfg = {}; } }
 const actLangs = () => [...new Set(M.workers.filter(w => w.active && w.lang).map(w => w.lang))];
 
 function subscribeMgr() {
@@ -337,8 +359,10 @@ function bindShell() {
 async function mgrRender(keep) {
   const y = keep ? ($(".main")?.scrollTop || 0) : 0;
   const view = VIEWS[M.view] && TABS_().some(x => x[0] === M.view) ? M.view : "home"; if (view !== "builder") applyBrand(M.cfg);
-  app().innerHTML = shell(`<div class="spin"></div>`, `<div class="ttl"><h1>${esc(TITLE(view))}</h1><small>${esc(M.co.name)}</small></div>`, ACTIONS[view]);
+  const siteSel = (M.sites || []).length && ["home", "workers", "msgs", "tasks", "att"].includes(view) ? `<label class="sitef">${I("pin")}<select id="sitef"><option value="">כל האתרים</option>${M.sites.map(x => `<option value="${x.id}" ${x.id === M.site ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : "";
+  app().innerHTML = shell(`<div class="spin"></div>`, `<div class="ttl"><h1>${esc(TITLE(view))}</h1><small>${esc(M.co.name)}${M.site ? " · " + esc(siteName(M.site)) : ""}</small></div>`, siteSel + ACTIONS[view]);
   bindShell();
+  if ($("#sitef")) $("#sitef").onchange = async e => { M.site = e.target.value; ls.set("wt_site_" + M.co.id, M.site); await loadWorkers(); mgrRender(); };
   const v = $("#mv");
   try { await VIEWS[view](v); } catch (e) { v.innerHTML = `<div class="empty">${I("alert")}<p>שגיאה: ${esc(e.message)}</p></div>`; }
   v.scrollTop = y;
@@ -363,6 +387,7 @@ VIEWS.home = async v => {
   const st = w => { const l = last[w.id]; if (!w.joined_at) return `<span class="pill wait">ממתין להצטרפות · ${w.invite_code}</span>`;
     if (!l) return `<span class="pill">לא החתים</span>`; return l.kind === "in" ? `<span class="pill on">בעבודה מ־${fmtT(l.at)}</span>` : `<span class="pill">סיים ב־${fmtT(l.at)}</span>`; };
   v.innerHTML = `${sos.length ? `<div class="alert">${I("alert")}<div><b>${sos.length} קריאות חירום ב־24 השעות האחרונות</b><small>${sos.map(s => esc(wById(s.worker_id)?.name || "")).join(", ")}</small></div></div>` : ""}
+    ${M.co.plan === "pro" && !isPaid() ? `<div class="note nbar warnb">${I("alert")}<div><b>המנוי הסתיים</b><small>העובדים הקיימים ממשיכים לעבוד. כדי להוסיף עובדים מעבר ל־${M.planCfg?.free_workers ?? 3}, יש לחדש את המנוי.</small></div><button class="btn pri sm" id="renew">חידוש</button></div>` : ""}
     ${pushState() === "default" && !ls.get("wt_nb_hide") ? `<div class="note nbar">${I("bell")}<div><b>הפעלת התראות</b><small>קבל התראה על כל הודעה מעובד וקריאת חירום, גם כשהמערכת סגורה.</small></div><button class="btn pri sm" id="nbon">הפעלה</button><button class="btn ghost icon sm" id="nbx" title="סגירה">${I("x")}</button></div>` : ""}
     <div class="kpis">${kpi("users", `${inNow.length}<i>/${act.length}</i>`, "בעבודה עכשיו", "teal")}${kpi("msg", Object.values(unread).reduce((a, b) => a + b, 0), "הודעות שלא נקראו")}
       ${kpi("tasks", `${tDone}<i>/${tasks.length}</i>`, "משימות שבוצעו היום")}${kpi("pen", needSign, "חתימות חסרות", needSign ? "warn" : "")}</div>
@@ -371,13 +396,14 @@ VIEWS.home = async v => {
       : empty("users", "עוד אין עובדים. הוסף את העובד הראשון כדי לקבל קוד הזמנה.", `<button class="btn pri" data-go="addw">${I("plus")} עובד חדש</button>`)}</section>`;
   $$("[data-w]", v).forEach(r => r.onclick = () => openChat(r.dataset.w));
   $$("[data-go]", v).forEach(b => b.onclick = () => ({ bcast: bcastSheet, addw: addWorkerSheet })[b.dataset.go]());
+  if ($("#renew")) $("#renew").onclick = () => upgradeSheet();
   if ($("#nbon")) { $("#nbon").onclick = () => mgrPush(true); $("#nbx").onclick = () => { ls.set("wt_nb_hide", 1); mgrRender(true); }; }
 };
 
 /* ---------- עובדים ---------- */
 VIEWS.workers = async v => {
-  v.innerHTML = `<section class="panel">${M.workers.length ? `<table class="grid"><thead><tr><th>עובד</th><th>שפה</th><th class="hide-s">טלפון</th><th class="hide-s">תפקיד</th><th>מצב</th><th></th></tr></thead><tbody>${M.workers.map(w => `<tr data-w="${w.id}" class="${w.active ? "" : "off"}">
-      <td><div class="who">${avatar(w)}<b>${esc(w.name)}</b></div></td><td>${esc(langName(w.lang || "en"))}</td><td class="hide-s" dir="ltr">${esc(w.phone || "")}</td><td class="hide-s muted">${esc(w.job || "")}</td>
+  v.innerHTML = `<section class="panel">${M.workers.length ? `<table class="grid"><thead><tr><th>עובד</th><th>שפה</th><th class="hide-s">טלפון</th><th class="hide-s">תפקיד</th>${(M.sites || []).length ? `<th class="hide-s">אתר</th>` : ""}<th>מצב</th><th></th></tr></thead><tbody>${M.workers.map(w => `<tr data-w="${w.id}" class="${w.active ? "" : "off"}">
+      <td><div class="who">${avatar(w)}<b>${esc(w.name)}</b></div></td><td>${esc(langName(w.lang || "en"))}</td><td class="hide-s" dir="ltr">${esc(w.phone || "")}</td><td class="hide-s muted">${esc(w.job || "")}</td>${(M.sites || []).length ? `<td class="hide-s muted">${esc(siteName(w.site_id))}</td>` : ""}
       <td>${!w.active ? `<span class="pill">לא פעיל</span>` : w.joined_at ? `<span class="pill on">מחובר</span>` : `<span class="pill wait">קוד ${w.invite_code}</span>`}</td><td class="end">${I("chev")}</td></tr>`).join("")}</tbody></table>`
     : empty("users", "עוד אין עובדים.", `<button class="btn pri" data-go="addw">${I("plus")} עובד חדש</button>`)}</section>`;
   $$("[data-w]", v).forEach(r => r.onclick = () => workerSheet(wById(r.dataset.w)));
@@ -392,11 +418,12 @@ function addWorkerSheet() {
   sheet("עובד חדש", `<label>שם העובד<input id="wn"></label>
     <label>שפת העובד<select id="wl">${langOpts("th")}</select></label>
     <div class="row2"><label>טלפון<input id="wp" type="tel" dir="ltr" placeholder="רשות"></label><label>תפקיד<input id="wj" placeholder="רשות"></label></div>
+    ${(M.sites || []).length ? `<label>אתר עבודה<select id="ws">${siteOpts(M.site)}</select></label>` : ""}
     <div class="sfoot"><button class="btn pri" id="sv">יצירת הזמנה</button></div>`, (o, close) => {
     $("#sv", o).onclick = async () => { const name = $("#wn", o).value.trim(); if (!name) return toast("יש להזין שם", true); $("#sv", o).disabled = true;
-      try { const w = ok(await sb.from("wt_workers").insert({ company_id: M.co.id, name, lang: $("#wl", o).value, phone: $("#wp", o).value.trim() || null, job: $("#wj", o).value.trim() || null }).select().single());
+      try { const w = ok(await sb.from("wt_workers").insert({ company_id: M.co.id, name, lang: $("#wl", o).value, phone: $("#wp", o).value.trim() || null, job: $("#wj", o).value.trim() || null, site_id: $("#ws", o)?.value || null }).select().single());
         await loadWorkers(); close(); inviteSheet(w); ensureUi(w.lang); }
-      catch (e) { toast(e.message, true); $("#sv", o).disabled = false; } };
+      catch (e) { if (/plan_limit/.test(e.message)) { close(); upgradeSheet(true); } else { toast(e.message, true); $("#sv", o).disabled = false; } } };
   });
 }
 function inviteSheet(w) {
@@ -413,10 +440,11 @@ function inviteSheet(w) {
 function workerSheet(w) {
   sheet(esc(w.name), `<div class="row2"><label>שם<input id="wn" value="${esc(w.name)}"></label><label>שפה<select id="wl">${langOpts(w.lang)}</select></label></div>
     <div class="row2"><label>טלפון<input id="wp" dir="ltr" value="${esc(w.phone || "")}"></label><label>תפקיד<input id="wj" value="${esc(w.job || "")}"></label></div>
+    ${(M.sites || []).length ? `<label>אתר עבודה<select id="ws">${siteOpts(w.site_id)}</select></label>` : ""}
     <label class="chk"><input type="checkbox" id="wa" ${w.active ? "checked" : ""}> עובד פעיל</label>
     <div class="sfoot"><button class="btn pri" id="sv">שמירה</button><button class="btn" id="ch">${I("msg")} שיחה</button><button class="btn" id="inv">${I("link")} הזמנה</button>${w.phone ? `<a class="btn" href="tel:${esc(w.phone)}">${I("phone")}</a>` : ""}</div>`, (o, close) => {
     $("#ch", o).onclick = () => { close(); openChat(w.id); }; $("#inv", o).onclick = () => { close(); inviteSheet(w); };
-    $("#sv", o).onclick = async () => { try { const lang = $("#wl", o).value; ok(await sb.from("wt_workers").update({ name: $("#wn", o).value.trim() || w.name, lang, phone: $("#wp", o).value.trim() || null, job: $("#wj", o).value.trim() || null, active: $("#wa", o).checked }).eq("id", w.id));
+    $("#sv", o).onclick = async () => { try { const lang = $("#wl", o).value; ok(await sb.from("wt_workers").update({ name: $("#wn", o).value.trim() || w.name, lang, phone: $("#wp", o).value.trim() || null, job: $("#wj", o).value.trim() || null, active: $("#wa", o).checked, ...($("#ws", o) ? { site_id: $("#ws", o).value || null } : {}) }).eq("id", w.id));
       await loadWorkers(); close(); toast("השינויים נשמרו"); mgrRender(true); ensureUi(lang); } catch (e) { toast(e.message, true); } };
   });
 }
@@ -449,9 +477,15 @@ function readsSheet(id, a, reads) {
 }
 function bcastSheet() {
   const langs = actLangs();
-  sheet("הודעה לכל העובדים", `<p class="muted">כתוב בעברית. כל עובד יקבל את ההודעה בשפה שלו.</p>${langs.length ? `<div class="chips">${langs.map(l => `<span class="chip">${esc(langName(l))}</span>`).join("")}</div>` : ""}
+  sheet("הודעה לכל העובדים", `<p class="muted">כתוב בעברית. כל עובד יקבל את ההודעה בשפה שלו.</p>${M.site ? `<div class="seg" id="bsc"><button class="on" data-s="site">רק לעובדי ${esc(siteName(M.site))}</button><button data-s="all">לכל העובדים בכל האתרים</button></div>` : ""}${langs.length ? `<div class="chips">${langs.map(l => `<span class="chip">${esc(langName(l))}</span>`).join("")}</div>` : ""}
     <textarea id="tx" rows="6" placeholder="לדוגמה: מחר מתחילים בשש בבוקר. יש להגיע עם כובע ובקבוק מים."></textarea><div class="sfoot"><button class="btn pri" id="sd">${I("send")} תרגום ושליחה</button></div>`, (o, close) => {
+    $$("#bsc button", o).forEach(b => b.onclick = () => $$("#bsc button", o).forEach(x => x.classList.toggle("on", x === b)));
     $("#sd", o).onclick = async () => { const text = $("#tx", o).value.trim(); if (!text) return; $("#sd", o).disabled = true; $("#sd", o).innerHTML = `<span class="sp"></span> מתרגם…`;
+      const onlySite = M.site && $("#bsc .on", o)?.dataset.s === "site";
+      if (onlySite) { const ws = M.workers.filter(w => w.active); const tr = await trTo(text, [...new Set(ws.map(w => w.lang))]);
+        try { const rows = ok(await sb.from("wt_posts").insert(ws.map(w => ({ company_id: M.co.id, worker_id: w.id, kind: "msg", text, src_lang: "he", translations: tr[w.lang] ? { [w.lang]: tr[w.lang] } : {}, meta: { bcast: M.site }, author: M.me.id, author_name: M.myName }))).select("id"));
+          rows.forEach(x => ping("post", x.id)); close(); toast(`ההודעה נשלחה ל־${ws.length} עובדים באתר`); mgrRender(); } catch (e) { toast(e.message, true); $("#sd", o).disabled = false; }
+        return; }
       const tr = await trTo(text, langs);
       try { const r = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, kind: "announce", text, src_lang: "he", translations: tr, author: M.me.id, author_name: M.myName }).select("id").single()); ping("post", r.id); close(); toast("ההודעה נשלחה לכל העובדים"); M.view = "msgs"; mgrRender(); }
       catch (e) { toast(e.message, true); $("#sd", o).disabled = false; } };
@@ -511,7 +545,7 @@ async function mgrVoice(wid, blob) {
 /* ---------- משימות ---------- */
 VIEWS.tasks = async v => {
   const day = M.taskDay || today();
-  const tasks = ok(await sb.from("wt_tasks").select("*").eq("company_id", M.co.id).eq("due", day).order("created_at"));
+  const ids = new Set(M.workers.map(w => w.id)); const tasks = ok(await sb.from("wt_tasks").select("*").eq("company_id", M.co.id).eq("due", day).order("created_at")).filter(x => !M.site || !x.worker_id || ids.has(x.worker_id));
   const done = tasks.filter(x => x.status === "done").length;
   v.innerHTML = `<section class="panel"><div class="ph"><h2>משימות ליום</h2><label class="inl">${I("calendar")}<input type="date" id="dd" value="${day}"></label></div>
     ${tasks.length ? `<div class="prog"><span class="meter big"><i style="width:${Math.round(done / tasks.length * 100)}%"></i></span><small>${done} מתוך ${tasks.length} בוצעו</small></div>
@@ -585,7 +619,7 @@ function docView(d, signs) {
 /* ---------- נוכחות ---------- */
 VIEWS.att = async v => {
   const from = M.attFrom || new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
-  const rows = ok(await sb.from("wt_attendance").select("*").eq("company_id", M.co.id).gte("at", from + "T00:00:00").order("at"));
+  const ids = new Set(M.workers.map(w => w.id)); const rows = ok(await sb.from("wt_attendance").select("*").eq("company_id", M.co.id).gte("at", from + "T00:00:00").order("at")).filter(r => !M.site || ids.has(r.worker_id));
   // חישוב שעות לפי זוגות כניסה/יציאה
   const per = {}; rows.forEach(r => { const k = r.worker_id + "|" + new Date(r.at).toLocaleDateString("en-CA"); (per[k] = per[k] || []).push(r); });
   const lines = Object.entries(per).map(([k, rs]) => { const [wid, day] = k.split("|"); let ms = 0, open = null;
@@ -616,14 +650,62 @@ VIEWS.set = async v => {
       <div class="list">${mgrs.map(m => `<div class="li static">${avatar({ name: m.name })}<div class="lt"><b>${esc(m.name || "")}</b><small>${m.role === "owner" ? "בעלים" : "מנהל"}${m.user_id === M.me.id ? " · אתה" : ""}</small></div></div>`).join("")}</div></section>
     <section class="panel"><div class="ph"><h2>התראות לטלפון ולמחשב</h2></div><div class="pb"><p class="muted">הודעה מעובד, הודעה קולית או קריאת חירום יקפיצו התראה גם כשהמערכת סגורה. צריך להפעיל בכל מכשיר בנפרד. באייפון ההתראות עובדות רק אחרי "הוספה למסך הבית".</p>
       <button class="btn ${pushState() === "granted" ? "" : "pri"}" id="nt">${I("bell")} ${pushState() === "granted" ? "ההתראות פעילות במכשיר הזה · רענון" : "הפעלת התראות במכשיר הזה"}</button></div></section>
+    <section class="panel"><div class="ph"><h2>אתרי עבודה</h2></div><div class="pb"><p class="muted">לעסק עם כמה אתרים, חוות או סניפים. משייכים כל עובד לאתר, ובראש המסך בוחרים איזה אתר לראות.</p>
+      <div class="list">${(M.sites || []).map(x => `<div class="li static"><span class="av sq">${I("pin")}</span><div class="lt"><b>${esc(x.name)}</b><small>${M.allW.filter(w => w.site_id === x.id && w.active).length} עובדים</small></div><button class="btn icon ghost" data-ds="${x.id}" title="מחיקה">${I("trash")}</button></div>`).join("") || `<p class="muted">עוד לא הוגדרו אתרים.</p>`}</div>
+      <div class="copyline"><input id="sn" placeholder="שם האתר, לדוגמה: פרדס צפון"><button class="btn" id="sa">${I("plus")} הוספה</button></div></div></section>
+    <section class="panel"><div class="ph"><h2>תזכורות אוטומטיות</h2></div><div class="pb"><p class="muted">התזכורת נשלחת לעובד בשפה שלו, כהודעה וכהתראה לטלפון, פעם אחת ביום לכל היותר.</p>
+      <div class="remrow"><label class="chk"><input type="checkbox" id="rc" ${M.co.rem?.clock ? "checked" : ""}> עובד שלא החתים כניסה עד השעה</label><input type="time" id="rct" value="${esc(M.co.rem?.clock_time || "07:30")}"></div>
+      <div class="remrow"><label class="chk"><input type="checkbox" id="rs" ${M.co.rem?.sign ? "checked" : ""}> עובד שלא חתם על מסמך או הדרכה, תזכורת בשעה</label><input type="time" id="rst" value="${esc(M.co.rem?.sign_time || "12:00")}"></div>
+      <div class="days">${["א", "ב", "ג", "ד", "ה", "ו", "ש"].map((d, i) => `<label class="dchk"><input type="checkbox" data-dd="${i}" ${(M.co.rem?.days || [0, 1, 2, 3, 4]).includes(i) ? "checked" : ""}><span>${d}</span></label>`).join("")}</div>
+      <button class="btn pri" id="rsv">${I("save")} שמירת התזכורות</button></div></section>
+    <section class="panel"><div class="ph"><h2>המנוי</h2></div><div class="pb">${isPaid() ? `<div class="note ok">${I("check")}<div><b>מנוי פעיל</b><br>${M.co.paid_until ? `בתוקף עד ${new Date(M.co.paid_until).toLocaleDateString("he-IL")}` : "ללא הגבלת זמן"}. אין הגבלה על מספר העובדים.</div></div>`
+      : `<p>מסלול חינם: עד <b>${M.planCfg?.free_workers ?? 3}</b> עובדים פעילים.</p><p class="muted">במנוי אין הגבלה על מספר העובדים.${M.planCfg?.price ? ` המחיר: ${esc(String(M.planCfg.price))} ₪ לחודש.` : ""}</p><button class="btn pri" id="upg">${I("briefcase")} שדרוג למנוי</button>`}</div></section>
     <section class="panel"><div class="ph"><h2>עזרה וחשבון</h2></div><div class="pb btns"><button class="btn" id="hp">${I("help")} הוראות שימוש</button><a class="btn" href="landing.html" target="_blank">${I("globe")} אודות המערכת</a><button class="btn danger" id="out">${I("logout")} התנתקות</button></div></section></div>
-    <p class="foot">WorkTranslate · מסלול חינמי</p>`;
+    <p class="foot">WorkTranslate · ${isPaid() ? "מנוי פעיל" : "מסלול חינמי"}</p>`;
   $("#sv").onclick = async () => { ok(await sb.from("wt_companies").update({ name: $("#cn").value.trim() || M.co.name }).eq("id", M.co.id)); M.co.name = $("#cn").value.trim() || M.co.name; toast("נשמר"); mgrRender(true); };
   if ($("#sw")) $("#sw").onchange = e => { ls.set("wt_co", e.target.value); mgrStart(); };
   $("#newco").onclick = mgrSetup; $("#hp").onclick = showHelp;
+  $("#sa").onclick = async () => { const name = $("#sn").value.trim(); if (!name) return; try { ok(await sb.from("wt_sites").insert({ company_id: M.co.id, name })); await loadWorkers(); toast("האתר נוסף"); mgrRender(true); } catch (e) { toast(e.message, true); } };
+  $$("[data-ds]").forEach(b => b.onclick = async () => { if (!confirm("למחוק את האתר? העובדים שלו יישארו בלי אתר.")) return; ok(await sb.from("wt_sites").delete().eq("id", b.dataset.ds)); await loadWorkers(); mgrRender(true); });
+  $("#rsv").onclick = async () => { const rem = { clock: $("#rc").checked, clock_time: $("#rct").value || "07:30", sign: $("#rs").checked, sign_time: $("#rst").value || "12:00", days: $$("[data-dd]").filter(x => x.checked).map(x => +x.dataset.dd) };
+    try { ok(await sb.from("wt_companies").update({ rem }).eq("id", M.co.id)); M.co.rem = rem; toast("התזכורות נשמרו"); } catch (e) { toast(e.message, true); } };
+  if ($("#upg")) $("#upg").onclick = () => upgradeSheet();
   $("#nt").onclick = () => mgrPush(true);
   $("#out").onclick = async () => { await sb.auth.signOut(); location.href = APP; };
 };
+
+/* ---------- מנוי ---------- */
+async function upgradeSheet(limitHit) {
+  const pc = M.planCfg || {}; let pend = [];
+  try { pend = ok(await sb.from("wt_upgrades").select("id,created_at").eq("company_id", M.co.id).is("handled_at", null)); } catch {}
+  sheet("שדרוג למנוי", `${limitHit ? `<div class="note">${I("alert")}<div>במסלול החינמי אפשר עד ${pc.free_workers ?? 3} עובדים פעילים. כדי להוסיף עובד, אפשר לשדרג למנוי, או להעביר עובד שכבר לא עובד ל"לא פעיל".</div></div>` : ""}
+    <div class="plan"><div><small>מנוי חודשי</small><b>${esc(String(pc.price ?? ""))} ₪</b><span>לחודש, לעסק</span></div><ul><li>${I("check")} עובדים ללא הגבלה</li><li>${I("check")} כל האפשרויות: קול, תמונות, הדרכות, דוחות ותזכורות</li><li>${I("check")} תמיכה אישית</li></ul></div>
+    <h4>איך משלמים</h4><p>${esc(pc.pay || "")}</p><p class="muted">אחרי התשלום לוחצים "שלחתי תשלום", והמנוי נפתח בהקדם.</p>
+    ${pend.length ? `<div class="note ok">${I("check")}<div>הבקשה שלך התקבלה ב־${fmtD(pend[0].created_at)} וממתינה לאישור.</div></div>` : `<label>פרטים לזיהוי התשלום (שם המשלם, 4 ספרות אחרונות של הטלפון וכדומה)<input id="un"></label>
+    <div class="sfoot"><button class="btn pri" id="us">${I("send")} שלחתי תשלום, הפעילו לי מנוי</button></div>`}`, (o, close) => {
+    if ($("#us", o)) $("#us", o).onclick = async () => { $("#us", o).disabled = true;
+      try { const r = ok(await sb.from("wt_upgrades").insert({ company_id: M.co.id, name: M.myName, note: $("#un", o).value.trim() || null }).select("id").single()); ping("upgrade", r.id); close(); toast("הבקשה נשלחה. המנוי יופעל אחרי אישור התשלום"); }
+      catch (e) { toast(e.message, true); $("#us", o).disabled = false; } };
+  });
+}
+async function adminPanel(box) {
+  const [cos, ups] = await Promise.all([sb.from("wt_companies").select("id,name,plan,paid_until,created_at").order("created_at", { ascending: false }).then(ok), sb.from("wt_upgrades").select("*").is("handled_at", null).order("created_at").then(ok)]);
+  const pc = M.planCfg || {}; const cName = id => cos.find(c => c.id === id)?.name || "";
+  const st = c => c.plan === "pro" ? (c.paid_until && c.paid_until < today() ? `<span class="pill wait">פג ב־${new Date(c.paid_until).toLocaleDateString("he-IL")}</span>` : `<span class="pill on">מנוי${c.paid_until ? " עד " + new Date(c.paid_until).toLocaleDateString("he-IL") : ""}</span>`) : `<span class="pill">חינם</span>`;
+  box.innerHTML = `<section class="panel adm"><div class="ph"><h2>${I("briefcase")} מנויים (רק לך)</h2></div><div class="pb">
+    ${ups.length ? `<h4>בקשות שממתינות (${ups.length})</h4><div class="list">${ups.map(u => `<div class="li static"><span class="av sq">${I("bell")}</span><div class="lt"><b>${esc(cName(u.company_id))}</b><small>${esc(u.name || "")}${u.note ? " · " + esc(u.note) : ""} · ${fmtD(u.created_at)} ${fmtT(u.created_at)}</small></div><button class="btn pri sm" data-act="${u.company_id}" data-m="1">הפעלה לחודש</button><button class="btn sm" data-rej="${u.id}">דחייה</button></div>`).join("")}</div>` : `<p class="muted">אין בקשות חדשות.</p>`}
+    <h4>כל העסקים (${cos.length})</h4><table class="grid"><thead><tr><th>עסק</th><th>מצב</th><th></th></tr></thead><tbody>${cos.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${st(c)}</td><td class="end"><button class="btn sm" data-act="${c.id}" data-m="1">+ חודש</button><button class="btn sm" data-act="${c.id}" data-m="12">+ שנה</button>${c.plan === "pro" ? `<button class="btn sm ghost" data-off="${c.id}">ביטול</button>` : ""}</td></tr>`).join("")}</tbody></table>
+    <h4>הגדרות המסלול</h4><div class="row2"><label>עובדים בחינם<input type="number" id="pf" min="0" value="${esc(String(pc.free_workers ?? 3))}"></label><label>מחיר לחודש (₪)<input type="number" id="pp" min="0" value="${esc(String(pc.price ?? 99))}"></label></div>
+    <label>איך משלמים (הלקוח רואה את זה)<input id="pw" value="${esc(pc.pay || "")}"></label><button class="btn" id="psv">${I("save")} שמירת ההגדרות</button></div></section>`;
+  const addM = (d, m) => { const x = new Date((d && d >= today() ? d : today()) + "T12:00:00"); x.setMonth(x.getMonth() + m); return x.toLocaleDateString("en-CA"); };
+  $$("[data-act]", box).forEach(b => b.onclick = async () => { const c = cos.find(x => x.id === b.dataset.act); const until = addM(c.plan === "pro" ? c.paid_until : null, +b.dataset.m);
+    try { ok(await sb.from("wt_companies").update({ plan: "pro", paid_until: until }).eq("id", c.id)); await sb.from("wt_upgrades").update({ handled_at: new Date().toISOString() }).eq("company_id", c.id).is("handled_at", null);
+      if (c.id === M.co.id) { M.co.plan = "pro"; M.co.paid_until = until; } toast(`המנוי של ${c.name} פעיל עד ${new Date(until).toLocaleDateString("he-IL")}`); mgrRender(true); } catch (e) { toast(e.message, true); } });
+  $$("[data-rej]", box).forEach(b => b.onclick = async () => { if (!confirm("לדחות את הבקשה?")) return; ok(await sb.from("wt_upgrades").update({ handled_at: new Date().toISOString() }).eq("id", b.dataset.rej)); mgrRender(true); });
+  $$("[data-off]", box).forEach(b => b.onclick = async () => { if (!confirm("לבטל את המנוי ולהחזיר למסלול החינמי?")) return; ok(await sb.from("wt_companies").update({ plan: "free", paid_until: null }).eq("id", b.dataset.off)); if (b.dataset.off === M.co.id) { M.co.plan = "free"; M.co.paid_until = null; } mgrRender(true); });
+  $("#psv", box).onclick = async () => { const val = { free_workers: +$("#pf", box).value || 0, price: +$("#pp", box).value || 0, pay: $("#pw", box).value.trim() };
+    try { ok(await sb.from("wt_settings").upsert({ key: "plan", val })); M.planCfg = val; toast("ההגדרות נשמרו"); } catch (e) { toast(e.message, true); } };
+}
 
 /* ---------- דוח חודשי להדפסה ---------- */
 function monthSheet() {
@@ -706,7 +788,8 @@ async function translateCfg() {
 /* ---------- בונה: התאמה ללקוח בשפה חופשית ---------- */
 const MOD_NAMES = { broadcast: "הודעה לכולם", tasks: "משימות", docs: "נהלים ומסמכים", attendance: "נוכחות", sos: "קריאת חירום", forms: "טפסים מותאמים" };
 const FT = { text: "טקסט חופשי", number: "מספר", yesno: "כן / לא", choice: "בחירה מרשימה", date: "תאריך" };
-VIEWS.builder = async v => {
+VIEWS.builder = async v => { await builderView(v); if (M.admin) { const box = document.createElement("div"); v.prepend(box); try { await adminPanel(box); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; } } };
+async function builderView(v) {
   const draft = M.draft || JSON.parse(JSON.stringify({ ...M.cfg, i18n: undefined })); M.draft = draft; const mods = { ...Object.fromEntries(Object.keys(MOD_NAMES).map(k => [k, true])), ...(draft.modules || {}) };
   const dirty = JSON.stringify({ ...draft, i18n: undefined }) !== JSON.stringify({ ...M.cfg, i18n: undefined });
   v.innerHTML = `<div class="cols">
@@ -738,7 +821,7 @@ VIEWS.builder = async v => {
       M.draft = out; M.bLog = [...(M.bLog || []), request]; applyBrand(out); toast("נבנה. בדוק את התוצאה ושמור"); }
     catch (e) { toast("הבנייה נכשלה: " + e.message, true); }
     mgrRender(true); };
-};
+}
 
 function showHelp() {
   sheet("הוראות שימוש", `<div class="help">
@@ -753,6 +836,10 @@ function showHelp() {
   <h4>6. נוכחות ודוח חודשי</h4><p>העובד מחתים "התחלת עבודה" ו"סיום עבודה" בטלפון, והמיקום נשמר. במסך "נוכחות" רואים שעות לפי יום, את המיקום על המפה, ואפשר לייצא לאקסל. "דוח חודשי" מפיק דף מסודר לכל עובד: ימי עבודה, כניסה ויציאה בכל יום, סך השעות, משימות שבוצעו והדרכות שנחתמו, עם מקום לחתימת העובד והמנהל. בוחרים חודש ועובד, או את כל העובדים, והדוח נפתח להדפסה. כדי לשמור כ־PDF בוחרים במסך ההדפסה "שמירה כ־PDF".</p>
   <h4>7. קריאת חירום</h4><p>לעובד יש כפתור חירום. כשהוא לוחץ עליו, מופיע אצלך פס אדום עם צליל, שם העובד, המיקום וכפתור חיוג, וגם התראה לטלפון.</p>
   <h4>התראות לטלפון</h4><p>במסך "הגדרות" לוחצים "הפעלת התראות במכשיר הזה" ומאשרים. מעכשיו כל הודעה מעובד, הודעה קולית או קריאת חירום מקפיצה התראה, גם כשהמערכת סגורה, ותוכן ההודעה כבר מתורגם לעברית. צריך להפעיל בכל מכשיר בנפרד: בטלפון ובמחשב. העובד מקבל במסך הראשי כפתור "הפעלת התראות", ואז מקבל התראה על כל הודעה, משימה או הדרכה חדשה בשפה שלו. באייפון ההתראות עובדות רק אחרי "הוספה למסך הבית".</p>
+  <h4>אתרי עבודה</h4><p>לעסק עם כמה אתרים, חוות או סניפים: ב"הגדרות", תחת "אתרי עבודה", מוסיפים אתרים, ובכרטיס של כל עובד בוחרים את האתר שלו. בראש המסך מופיעה בחירה "כל האתרים" או אתר מסוים, ואז הסקירה, העובדים, ההודעות, המשימות, הנוכחות והדוח החודשי מציגים רק את העובדים של האתר. "הודעה לכולם" כשאתר מסוים נבחר מאפשרת לשלוח רק לעובדי האתר.</p>
+  <h4>תזכורות אוטומטיות</h4><p>ב"הגדרות", תחת "תזכורות אוטומטיות", בוחרים: תזכורת לעובד שלא החתים כניסה עד שעה מסוימת, ותזכורת לעובד שלא חתם על מסמך או הדרכה. בוחרים שעה וימים ולוחצים "שמירת התזכורות". העובד מקבל את התזכורת בשפה שלו, בהודעה ובהתראה לטלפון, פעם אחת ביום לכל היותר.</p>
+  <h4>המנוי</h4><p>במסלול החינמי אפשר מספר מוגבל של עובדים פעילים. ב"הגדרות", תחת "המנוי", לוחצים "שדרוג למנוי", משלמים לפי ההוראות ולוחצים "שלחתי תשלום". אחרי אישור התשלום המנוי נפתח, ואין הגבלה על מספר העובדים. עובד שכבר לא עובד אפשר לסמן "לא פעיל", והוא לא נספר.</p>
+  ${M.admin ? `<h4>ניהול מנויים (רק לך)</h4><p>בראש מסך "בונה" מופיעות בקשות המנוי החדשות, ומקבלים עליהן גם התראה לטלפון. אחרי שהתשלום הגיע, לוחצים "הפעלה לחודש". בטבלת העסקים אפשר להאריך בחודש או בשנה, או לבטל. ב"הגדרות המסלול" משנים את מספר העובדים בחינם, את המחיר ואת הוראות התשלום שהלקוח רואה.</p>` : ""}
   <h4>8. מנהלים נוספים</h4><p>במסך "הגדרות" מופיע קוד מנהלים. מנהל נוסף נכנס עם המייל שלו, בוחר "הצטרפות כמנהל" ומקליד את הקוד.</p>
   <h4>9. כניסה למערכת</h4><p>מקלידים מייל ולוחצים "שליחת מייל כניסה". במייל שמגיע לוחצים על הקישור, והמערכת נפתחת מחוברת.</p>
   <h4>10. טפסים מותאמים</h4><p>אם הוגדרו לעסק טפסים, למשל בדיקת ציוד יומית, העובד ממלא אותם בטלפון בשפה שלו. במסך "טפסים" רואים את כל המילויים, והתשובות החופשיות מתורגמות לעברית. אפשר לייצא לאקסל.</p>
