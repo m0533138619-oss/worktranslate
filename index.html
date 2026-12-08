@@ -158,6 +158,29 @@ html[dir=ltr] .msg.out{justify-content:flex-end}html[dir=ltr] .msg.in{justify-co
 .fq{margin:0 0 16px}.fq span{display:block;font-size:13.5px;font-weight:500;color:var(--ink2);margin-bottom:6px}.seg.yn{margin:0}.seg.yn button.on{background:var(--acc);color:#fff}
 .pb h4{margin:14px 0 8px;font-size:13px;color:var(--mut);font-weight:600;letter-spacing:.02em}.pb h4:first-child{margin-top:0}
 input[type=color]{height:42px;padding:4px}
+
+/* קול, תמונות, התראות, בטיחות */
+.btn.mic{background:#fff;border:1px solid var(--line);color:var(--ink2);position:relative}
+.btn.mic.rec{background:var(--bad);border-color:var(--bad);color:#fff;width:auto;padding:8px 12px;animation:recp 1.2s ease-in-out infinite}
+.btn.mic.rec::after{content:attr(data-t);font-weight:600;font-size:13px;margin-inline-start:6px;font-variant-numeric:tabular-nums}
+@keyframes recp{50%{box-shadow:0 0 0 6px rgba(185,28,28,.18)}}
+.maud{display:block;width:240px;max-width:100%;height:40px;margin:2px 0 4px}
+.mimg{display:block;margin:-4px -8px 6px;border-radius:10px;overflow:hidden;max-width:300px}
+.mimg img{display:block;width:100%;height:auto;max-height:360px;object-fit:cover}
+.ped{margin:0 0 12px}
+.ped canvas{display:block;width:100%;height:auto;max-height:56vh;object-fit:contain;border-radius:10px;touch-action:none;background:#0f172a;margin-bottom:10px;cursor:crosshair}
+.ptools button{display:flex;align-items:center;justify-content:center;gap:6px}
+.ptools .i{width:18px;height:18px}
+.tpl{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.tpl .chip{cursor:pointer;border:1px solid var(--line);background:#fff;font:inherit;font-size:13px}
+.tpl .chip:hover{border-color:var(--acc);color:var(--acc)}
+.tpl small{flex-basis:100%;font-size:12px}
+.av.sq.safe{background:var(--warnbg);color:var(--warn)}
+.ann.safe{width:100%;text-align:inherit;font:inherit;cursor:pointer;border-color:#fcd34d;background:var(--warnbg)}
+.ann.safe .i{color:var(--warn)}
+.nbar{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+.nbar>div{flex:1}.nbar small{display:block;color:var(--mut)}
+.nbw{margin-bottom:14px;border-style:dashed}
 </style></head>
 <body><div id="app"><div class="spin"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
