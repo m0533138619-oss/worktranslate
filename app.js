@@ -306,7 +306,7 @@ async function openChat(wid, keep) {
   const need = posts.filter(p => p.from_worker && !p.translations?.he && p.text && (p.src_lang || "") !== "he");
   const v = $("#chatv");
   v.innerHTML = posts.map(p => { const mine = !p.from_worker; const he = mine ? p.text : (p.translations?.he || p.text);
-    return `<div class="msg ${mine ? "out" : "in"} ${p.kind === "sos" ? "sos" : ""}" data-p="${p.id}"><div class="bub">${p.kind === "sos" ? "🆘 <b>קריאת חירום</b><br>" : ""}${esc(he)}
+    return `<div class="msg ${mine ? "out" : "in"} ${p.kind === "sos" ? "sos" : ""}" data-p="${p.id}"><div class="bub">${p.kind === "sos" ? "🆘 <b>קריאת חירום</b><br>" : ""}<span class="tx">${esc(he)}</span>
       ${!mine && p.translations?.he ? `<details><summary>מקור (${esc(langName(p.src_lang || w.lang))})</summary><span dir="auto">${esc(p.text)}</span></details>` : ""}
       ${mine && p.translations?.[w.lang] ? `<details><summary>מה ${esc(w.name)} רואה</summary><span dir="auto">${esc(p.translations[w.lang])}</span></details>` : ""}
       ${p.meta?.lat ? `<a href="https://maps.google.com/?q=${p.meta.lat},${p.meta.lng}" target="_blank">📍 מיקום</a>` : ""}
@@ -314,7 +314,7 @@ async function openChat(wid, keep) {
   v.scrollTop = v.scrollHeight;
   for (const p of need) { try { const r = await ai("translate", { text: p.text, targets: ["he"], src_hint: w.lang }); const he = r?.translations?.he; if (!he) continue;
       const tr = { ...(p.translations || {}), he }; await sb.from("wt_posts").update({ translations: tr, src_lang: r.src_lang || p.src_lang }).eq("id", p.id);
-      const b = v.querySelector(`[data-p="${p.id}"] .bub`); if (b) b.firstChild.textContent = he; } catch {} }
+      const b = v.querySelector(`[data-p="${p.id}"] .bub`); if (b) b.querySelector(".tx").textContent = he; } catch {} }
 }
 
 /* ---------- משימות ---------- */
@@ -497,7 +497,7 @@ WV_.msgs = (v, f) => {
   const ps = f.posts;
   v.classList.add("chat");
   v.innerHTML = ps.map(p => { const mine = p.from_worker; const txt = mine ? p.text : trOf(p); const tr = !mine && txt !== p.text;
-    return `<div class="msg ${mine ? "out" : "in"} ${p.kind}"><div class="bub">${p.kind === "announce" ? `📢 <b>${esc(t("announce"))}</b><br>` : p.kind === "sos" ? "🆘 " : ""}<span dir="auto">${esc(txt)}</span>
+    return `<div class="msg ${mine ? "out" : "in"} ${p.kind}"><div class="bub">${p.kind === "announce" ? `📢 <b>${esc(t("announce"))}</b><br>` : p.kind === "sos" ? "🆘 " : ""}<span class="tx" dir="auto">${esc(txt)}</span>
       ${tr ? `<details><summary>${esc(t("original"))}</summary><span dir="rtl">${esc(p.text)}</span></details>` : ""}<small>${!mine ? esc(p.author_name || t("fromMgr")) + " · " : ""}${new Date(p.created_at).toLocaleString(wLang, { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}</small></div></div>`; }).join("") || `<div class="empty">${esc(t("noMsgs"))}</div>`;
   const comp = document.createElement("form"); comp.className = "composer"; comp.innerHTML = `<textarea rows="1" id="wt" placeholder="${esc(t("write"))}" dir="auto"></textarea><button class="pri">➤</button>`;
   app().insertBefore(comp, $(".tabs"));
