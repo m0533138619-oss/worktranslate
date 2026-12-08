@@ -152,6 +152,12 @@ html[dir=ltr] .msg.out{justify-content:flex-end}html[dir=ltr] .msg.in{justify-co
 .tasks{display:flex;flex-direction:column;gap:10px}.task{display:flex;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--sh)}
 .task .tick{width:30px;height:30px;border-radius:8px;border:2px solid #cbd5e1;background:#fff;display:grid;place-items:center;cursor:pointer;flex:none;color:#fff}.task.done .tick{background:var(--acc);border-color:var(--acc)}.task.done b{color:var(--mut);text-decoration:line-through}
 .orig{font-size:12px}.big-q{font-size:17px;margin:0 0 16px}
+.seg.wrap{flex-wrap:wrap;margin-bottom:16px}.seg.wrap button{flex:none;padding:8px 16px}.scroll-x{overflow-x:auto}
+.mods{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-bottom:12px}.mods label{margin:6px 0}
+.fbox{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fafcfd}.fh{display:flex;align-items:center;gap:8px}.fh b{flex:1}.fbox ul{margin:8px 0 0;padding-inline-start:18px;color:var(--ink2);font-size:14px}.fbox li{margin:3px 0}
+.fq{margin:0 0 16px}.fq span{display:block;font-size:13.5px;font-weight:500;color:var(--ink2);margin-bottom:6px}.seg.yn{margin:0}.seg.yn button.on{background:var(--acc);color:#fff}
+.pb h4{margin:14px 0 8px;font-size:13px;color:var(--mut);font-weight:600;letter-spacing:.02em}.pb h4:first-child{margin-top:0}
+input[type=color]{height:42px;padding:4px}
 </style></head>
 <body><div id="app"><div class="spin"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>

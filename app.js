@@ -57,6 +57,9 @@ const ICONS = {
   user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  form: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  wand: '<path d="m15 4 5 5L9 20l-5-5z"/><path d="M13 6l5 5M4 4l1 2M7 2v2M2 7h2"/>',
+  save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
   wa: '<path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 20.5l1.6-5.4A8.5 8.5 0 1 1 21 11.5z"/><path d="M9 9.5c.5 2 2 3.5 4 4.3l1.2-1.1 2 1-.6 1.6c-3.4.2-7-3.4-6.8-6.8l1.6-.6 1 2z"/>',
@@ -94,6 +97,7 @@ const W = {
   procedure: "Procedure", document: "Document", needSign: "Waiting for your signature", lang: "Language", myHours: "Recent days",
   translatedFrom: "Translated from Hebrew", original: "Show original", hello: "Hello", logout: "Leave this workplace", leaveAsk: "Leave this workplace on this phone?",
   install: "Add to home screen", offline: "No internet connection", due: "Due", today: "Today", status: "Status", hours: "hours",
+  forms: "Forms", submit: "Send", sentOk: "Sent. Thank you.", yesA: "Yes", noA: "No", required: "Please fill in all required fields", sentToday: "Sent today", noForms: "No forms",
 };
 const WV = Object.keys(W).length + ":" + JSON.stringify(W).length;
 let WT = W, wLang = "en";
@@ -160,10 +164,11 @@ function mgrLogin() {
 async function mgrStart() {
   document.documentElement.dir = "rtl"; document.documentElement.lang = "he";
   const { data: { user } } = await sb.auth.getUser(); if (!user) return mgrLogin(); M.me = user;
-  const mine = ok(await sb.from("wt_managers").select("company_id,name,role,wt_companies(id,name,mgr_code,plan)").eq("user_id", user.id));
+  const mine = ok(await sb.from("wt_managers").select("company_id,name,role,wt_companies(id,name,mgr_code,plan,config)").eq("user_id", user.id));
   if (!mine.length) return mgrSetup();
   const pick = ls.get("wt_co"); const row = mine.find(r => r.company_id === pick) || mine[0];
-  M.co = row.wt_companies; M.role = row.role; M.myName = row.name; M.all = mine;
+  M.co = row.wt_companies; M.role = row.role; M.myName = row.name; M.all = mine; M.cfg = M.co.config || {};
+  try { M.admin = !!ok(await sb.rpc("wt_is_admin")); } catch { M.admin = false; } applyBrand(M.cfg);
   await loadWorkers(); subscribeMgr(); mgrRender(); backfill();
 }
 // השלמת תרגומים חסרים (עובד חדש או עובד שהחליף שפה) — רץ ברקע אצל המנהל
@@ -180,6 +185,7 @@ async function backfill() {
     for (const x of ts) { const miss = want(x).filter(l => !x.translations?.[l]); if (!miss.length) continue; const tr = await trTo(x.title, miss, 1); if (Object.keys(tr).length) await sb.from("wt_tasks").update({ translations: { ...x.translations, ...tr } }).eq("id", x.id); }
     for (const d of ds) { const miss = want(d).filter(l => !d.translations?.[l]); if (!miss.length) continue; const a = await trTo(d.title, miss, 1), b = d.body ? await trTo(d.body, miss, 1) : {}; const tr = { ...d.translations }; miss.forEach(l => { if (a[l]) tr[l] = { title: a[l], body: b[l] || "" }; }); await sb.from("wt_docs").update({ translations: tr }).eq("id", d.id); }
     for (const l of langs) await ensureUi(l);
+    await translateCfg();
   } catch (e) { console.warn("backfill", e); }
 }
 function mgrSetup() {
@@ -221,9 +227,21 @@ async function sosAlert(r) {
   try { if (Notification.permission === "granted") new Notification("קריאת חירום", { body: r.author_name, icon: "icon-192.png" }); } catch {}
 }
 
-const TABS = [["home", "home", "סקירה"], ["workers", "users", "עובדים"], ["msgs", "msg", "הודעות"], ["tasks", "tasks", "משימות"], ["docs", "doc", "נהלים"], ["att", "clock", "נוכחות"], ["set", "settings", "הגדרות"]];
-const TITLES = { home: "סקירה כללית", workers: "עובדים", msgs: "הודעות", tasks: "משימות", docs: "נהלים ומסמכים", att: "נוכחות", set: "הגדרות" };
+const TABS0 = [["home", "home", "סקירה"], ["workers", "users", "עובדים"], ["msgs", "msg", "הודעות"], ["tasks", "tasks", "משימות"], ["docs", "doc", "נהלים"], ["att", "clock", "נוכחות"], ["set", "settings", "הגדרות"]];
+const TITLES0 = { home: "סקירה כללית", workers: "עובדים", msgs: "הודעות", tasks: "משימות", docs: "נהלים ומסמכים", att: "נוכחות", set: "הגדרות" };
+/* ---------- התאמה ללקוח (מצב בונה) ---------- */
+const MODS = { tasks: "tasks", docs: "docs", att: "attendance" };
+const modOn = (cfg, k) => (cfg?.modules?.[k] ?? true) !== false;
+function applyBrand(cfg) { const r = document.documentElement.style; const b = cfg?.brand || {};
+  if (/^#[0-9a-f]{6}$/i.test(b.color || "")) { r.setProperty("--navy", b.color); r.setProperty("--navy2", b.color); } else { r.removeProperty("--navy"); r.removeProperty("--navy2"); }
+  if (/^#[0-9a-f]{6}$/i.test(b.accent || "")) { r.setProperty("--acc", b.accent); r.setProperty("--acc2", b.accent); } else { r.removeProperty("--acc"); r.removeProperty("--acc2"); } }
+const lbl = (k, def) => (M.cfg?.labels?.[k] || "").trim() || def;
+const TABS_ = () => { const c = M.cfg || {}; const out = TABS0.filter(([k]) => !MODS[k] || modOn(c, MODS[k])).map(([k, i, n]) => [k, i, lbl(k, n)]);
+  if (modOn(c, "forms") && (c.forms || []).length) out.splice(out.length - 1, 0, ["forms", "form", lbl("forms", "טפסים")]);
+  if (M.admin) out.push(["builder", "wand", "בונה"]); return out; };
+const TITLE = k => ({ ...TITLES0, forms: "טפסים", builder: "בונה התאמה ללקוח" })[k] && (k === "builder" ? "בונה התאמה ללקוח" : lbl(k, { ...TITLES0, forms: "טפסים" }[k]));
 function shell(main, title, actions = "") {
+  const TABS = TABS_();
   const navOn = k => M.view === k || (M.view === "chat" && k === "msgs");
   return `<div class="shell"><aside class="side">${brand(M.co.name)}<nav>${TABS.map(([k, i, n]) => `<button data-v="${k}" class="${navOn(k) ? "on" : ""}">${I(i)}<span>${n}</span></button>`).join("")}</nav>
     <div class="side-foot"><button id="help2">${I("help")}<span>הוראות שימוש</span></button><div class="me">${avatar({ name: M.myName })}<div><b>${esc(M.myName || "")}</b><small>${M.role === "owner" ? "בעלים" : "מנהל"}</small></div></div></div></aside>
@@ -233,7 +251,7 @@ function shell(main, title, actions = "") {
 }
 const ACTIONS = { home: `<button class="btn pri" data-go="bcast">${I("megaphone")}<span>הודעה לכולם</span></button>`, workers: `<button class="btn pri" data-go="addw">${I("plus")}<span>עובד חדש</span></button>`,
   msgs: `<button class="btn pri" data-go="bcast">${I("megaphone")}<span>הודעה לכולם</span></button>`, tasks: `<button class="btn pri" data-go="task">${I("plus")}<span>משימה</span></button>`,
-  docs: `<button class="btn pri" data-go="doc">${I("plus")}<span>נוהל חדש</span></button>`, att: "", set: "" };
+  docs: `<button class="btn pri" data-go="doc">${I("plus")}<span>נוהל חדש</span></button>`, att: "", set: "", forms: "", builder: "" };
 function bindShell() {
   $$(".side nav button, .tabs button").forEach(b => b.onclick = () => { M.view = b.dataset.v; M.chatW = null; mgrRender(); });
   $("#help") && ($("#help").onclick = showHelp); $("#help2") && ($("#help2").onclick = showHelp);
@@ -241,8 +259,8 @@ function bindShell() {
 }
 async function mgrRender(keep) {
   const y = keep ? ($(".main")?.scrollTop || 0) : 0;
-  const view = VIEWS[M.view] ? M.view : "home";
-  app().innerHTML = shell(`<div class="spin"></div>`, `<div class="ttl"><h1>${TITLES[view]}</h1><small>${esc(M.co.name)}</small></div>`, ACTIONS[view]);
+  const view = VIEWS[M.view] && TABS_().some(x => x[0] === M.view) ? M.view : "home"; if (view !== "builder") applyBrand(M.cfg);
+  app().innerHTML = shell(`<div class="spin"></div>`, `<div class="ttl"><h1>${esc(TITLE(view))}</h1><small>${esc(M.co.name)}</small></div>`, ACTIONS[view]);
   bindShell();
   const v = $("#mv");
   try { await VIEWS[view](v); } catch (e) { v.innerHTML = `<div class="empty">${I("alert")}<p>שגיאה: ${esc(e.message)}</p></div>`; }
@@ -499,6 +517,74 @@ VIEWS.set = async v => {
   $("#out").onclick = async () => { await sb.auth.signOut(); location.href = APP; };
 };
 
+/* ---------- טפסים מותאמים (מנהל) ---------- */
+VIEWS.forms = async v => {
+  const forms = M.cfg.forms || []; const fid = M.formSel && forms.some(f => f.id === M.formSel) ? M.formSel : forms[0]?.id; M.formSel = fid;
+  const f = forms.find(x => x.id === fid);
+  const ans = fid ? ok(await sb.from("wt_form_answers").select("*").eq("company_id", M.co.id).eq("form_id", fid).order("created_at", { ascending: false }).limit(200)) : [];
+  const show = (a, fl) => { const val = a.answers?.[fl.id]; if (val == null || val === "") return `<span class="muted">—</span>`;
+    if (fl.type === "yesno") return val === true || val === "yes" ? `<span class="pill on">כן</span>` : `<span class="pill wait">לא</span>`;
+    if (fl.type === "text") return esc(a.translated?.[fl.id] || val); return esc(val); };
+  v.innerHTML = `<div class="seg wrap">${forms.map(x => `<button data-f="${esc(x.id)}" class="${x.id === fid ? "on" : ""}">${esc(x.title)}</button>`).join("")}</div>
+    ${f ? `<section class="panel"><div class="ph"><h2>${esc(f.title)}</h2><small class="muted">${ans.length} מילויים</small><button class="btn sm" id="fcsv">${I("download")} ייצוא</button></div>
+    ${ans.length ? `<div class="scroll-x"><table class="grid"><thead><tr><th>עובד</th><th>תאריך</th>${f.fields.map(fl => `<th>${esc(fl.label)}</th>`).join("")}</tr></thead><tbody>${ans.map(a => `<tr><td><b>${esc(wById(a.worker_id)?.name || "")}</b></td><td class="muted">${fmtD(a.created_at)} ${fmtT(a.created_at)}</td>${f.fields.map(fl => `<td>${show(a, fl)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+      : empty("form", "עוד אין מילויים לטופס הזה. העובדים ממלאים אותו בטלפון, בלשונית הטפסים.")}</section>` : empty("form", "אין טפסים")}`;
+  $$("[data-f]", v).forEach(b => b.onclick = () => { M.formSel = b.dataset.f; mgrRender(); });
+  if ($("#fcsv")) $("#fcsv").onclick = () => { const rows = [["עובד", "תאריך", ...f.fields.map(x => x.label)], ...ans.map(a => [wById(a.worker_id)?.name || "", new Date(a.created_at).toLocaleString("he-IL"), ...f.fields.map(fl => { const x = a.answers?.[fl.id]; return fl.type === "yesno" ? (x === true ? "כן" : x === false ? "לא" : "") : (fl.type === "text" ? a.translated?.[fl.id] || x || "" : x ?? ""); })])];
+    const csv = "﻿" + rows.map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `${f.title}.csv`; a.click(); };
+  // תרגום תשובות חופשיות לעברית ושמירה
+  for (const a of ans.slice(0, 40)) { if (!a.lang || a.lang === "he") continue; const need = f.fields.filter(fl => fl.type === "text" && a.answers?.[fl.id] && !a.translated?.[fl.id]); if (!need.length) continue;
+    const tr = { ...(a.translated || {}) }; for (const fl of need) { try { const r = await ai("translate", { text: String(a.answers[fl.id]), targets: ["he"], src_hint: a.lang }); if (r?.translations?.he) tr[fl.id] = r.translations.he; } catch {} }
+    await sb.from("wt_form_answers").update({ translated: tr }).eq("id", a.id); }
+};
+// תרגום הטפסים ושמות הלשוניות לשפות העובדים (נשמר בהגדרות הלקוח)
+const cfgStrings = cfg => { const o = {}; (cfg.forms || []).forEach(f => { o[`f.${f.id}.title`] = f.title || ""; if (f.desc) o[`f.${f.id}.desc`] = f.desc;
+  (f.fields || []).forEach(fl => { o[`f.${f.id}.${fl.id}`] = fl.label || ""; (fl.options || []).forEach((op, i) => o[`f.${f.id}.${fl.id}.o${i}`] = op); }); }); return o; };
+async function translateCfg() {
+  const strs = cfgStrings(M.cfg); if (!Object.keys(strs).length) return; const sig = JSON.stringify(strs).length + ":" + Object.keys(strs).length;
+  const i18n = { ...(M.cfg.i18n || {}) }; let changed = false;
+  for (const l of actLangs().filter(x => x !== "he")) { if (i18n[l]?._v === sig) continue;
+    try { const out = await ai("ui", { lang: l, strings: strs }); const m = { _v: sig }; Object.keys(strs).forEach(k => { if (typeof out?.[k] === "string") m[k] = out[k]; }); i18n[l] = m; changed = true; } catch {} }
+  if (changed) { M.cfg = { ...M.cfg, i18n }; try { ok(await sb.from("wt_companies").update({ config: M.cfg }).eq("id", M.co.id)); } catch (e) { console.warn(e); } }
+}
+
+/* ---------- בונה: התאמה ללקוח בשפה חופשית ---------- */
+const MOD_NAMES = { broadcast: "הודעה לכולם", tasks: "משימות", docs: "נהלים ומסמכים", attendance: "נוכחות", sos: "קריאת חירום", forms: "טפסים מותאמים" };
+const FT = { text: "טקסט חופשי", number: "מספר", yesno: "כן / לא", choice: "בחירה מרשימה", date: "תאריך" };
+VIEWS.builder = async v => {
+  const draft = M.draft || JSON.parse(JSON.stringify({ ...M.cfg, i18n: undefined })); M.draft = draft; const mods = { ...Object.fromEntries(Object.keys(MOD_NAMES).map(k => [k, true])), ...(draft.modules || {}) };
+  const dirty = JSON.stringify({ ...draft, i18n: undefined }) !== JSON.stringify({ ...M.cfg, i18n: undefined });
+  v.innerHTML = `<div class="cols">
+    <section class="panel"><div class="ph"><h2>${I("wand")} מה הלקוח צריך?</h2></div><div class="pb">
+      <p class="muted">כתוב בעברית חופשית. לדוגמה: "קבלן בניין, בלי נוכחות, צבעים כתום ואפור, טופס בדיקת ציוד כל בוקר עם רתמה, קסדה ונעליים, ולקרוא לעובדים פועלים".</p>
+      <textarea id="req" rows="6" placeholder="תאר את הצרכים של ${esc(M.co.name)}…"></textarea>
+      <div class="sfoot"><button class="btn pri" id="go">${I("wand")} בנה לפי הבקשה</button></div>
+      ${(M.bLog || []).length ? `<h4>מה ביקשת עד עכשיו</h4><div class="list">${M.bLog.map(x => `<div class="li static"><div class="lt"><small style="white-space:normal">${esc(x)}</small></div></div>`).join("")}</div>` : ""}
+      ${draft.summary ? `<div class="note">${I("check")}<div>${esc(draft.summary)}</div></div>` : ""}</div></section>
+    <section class="panel"><div class="ph"><h2>התוצאה ${dirty ? `<span class="pill wait">לא נשמר</span>` : `<span class="pill on">פעיל אצל הלקוח</span>`}</h2></div><div class="pb">
+      <h4>צבעים</h4><div class="row2"><label>צבע ראשי<input type="color" id="c1" value="${esc(draft.brand?.color || "#0b2545")}"></label><label>צבע הדגשה<input type="color" id="c2" value="${esc(draft.brand?.accent || "#0d9488")}"></label></div>
+      <h4>מודולים</h4><div class="mods">${Object.entries(MOD_NAMES).map(([k, n]) => `<label class="chk"><input type="checkbox" data-m="${k}" ${mods[k] !== false ? "checked" : ""}> ${n}</label>`).join("")}</div>
+      <h4>שמות בתפריט</h4><div class="row2">${[["home", "סקירה"], ["workers", "עובדים"], ["msgs", "הודעות"], ["tasks", "משימות"], ["docs", "נהלים"], ["att", "נוכחות"], ["forms", "טפסים"]].map(([k, d]) => `<label>${d}<input data-l="${k}" value="${esc(draft.labels?.[k] || "")}" placeholder="${d}"></label>`).join("")}</div>
+      <label>איך הלקוח קורא לעובד<input id="wtt" value="${esc(draft.worker_title || "")}" placeholder="עובד"></label>
+      <h4>טפסים (${(draft.forms || []).length})</h4>${(draft.forms || []).map((f, i) => `<div class="fbox"><div class="fh"><b>${esc(f.title)}</b><button class="btn icon ghost" data-rf="${i}" title="הסרה">${I("trash")}</button></div>${f.desc ? `<small class="muted">${esc(f.desc)}</small>` : ""}
+        <ul>${(f.fields || []).map(fl => `<li>${esc(fl.label)} <span class="chip">${FT[fl.type] || fl.type}${fl.options?.length ? ": " + fl.options.map(esc).join(" / ") : ""}</span>${fl.required ? " *" : ""}</li>`).join("")}</ul></div>`).join("") || `<p class="muted">אין טפסים. כתוב בבקשה איזה טופס הלקוח צריך.</p>`}
+      <div class="sfoot"><button class="btn pri" id="sv" ${dirty ? "" : "disabled"}>${I("save")} שמירה והפעלה אצל הלקוח</button><button class="btn" id="rv" ${dirty ? "" : "disabled"}>ביטול שינויים</button></div></div></section></div>`;
+  const sync = () => { draft.brand = { color: $("#c1").value, accent: $("#c2").value }; draft.modules = Object.fromEntries($$("[data-m]").map(x => [x.dataset.m, x.checked]));
+    draft.labels = Object.fromEntries($$("[data-l]").map(x => [x.dataset.l, x.value.trim()])); draft.worker_title = $("#wtt").value.trim(); };
+  $$("#c1,#c2,[data-m],[data-l],#wtt").forEach(x => x.onchange = () => { sync(); applyBrand(draft); mgrRender(true); });
+  $$("[data-rf]").forEach(b => b.onclick = () => { draft.forms.splice(+b.dataset.rf, 1); mgrRender(true); });
+  $("#rv").onclick = () => { M.draft = null; applyBrand(M.cfg); mgrRender(true); };
+  $("#sv").onclick = async () => { sync(); const cfg = { ...draft, i18n: M.cfg.i18n || {} };
+    try { ok(await sb.from("wt_companies").update({ config: cfg }).eq("id", M.co.id)); M.cfg = cfg; M.co.config = cfg; M.draft = null; toast("ההתאמה נשמרה ופעילה אצל הלקוח"); mgrRender(); translateCfg(); } catch (e) { toast(e.message, true); } };
+  $("#go").onclick = async () => { const request = $("#req").value.trim(); if (!request) return; sync(); $("#go").disabled = true; $("#go").innerHTML = `<span class="sp"></span> בונה…`;
+    try { const out = await ai("builder", { config: { ...draft, i18n: undefined }, request });
+      if (!out || typeof out !== "object" || !out.modules) throw new Error("התשובה לא תקינה, נסה לנסח שוב");
+      out.forms = (out.forms || []).filter(f => f && f.id && f.title && Array.isArray(f.fields)).map(f => ({ ...f, id: String(f.id).replace(/[^a-z0-9_]/gi, "_").slice(0, 40), fields: f.fields.filter(fl => fl && fl.id && fl.label).map(fl => ({ ...fl, id: String(fl.id).replace(/[^a-z0-9_]/gi, "_").slice(0, 40), type: FT[fl.type] ? fl.type : "text" })) }));
+      M.draft = out; M.bLog = [...(M.bLog || []), request]; applyBrand(out); toast("נבנה. בדוק את התוצאה ושמור"); }
+    catch (e) { toast("הבנייה נכשלה: " + e.message, true); }
+    mgrRender(true); };
+};
+
 function showHelp() {
   sheet("הוראות שימוש", `<div class="help">
   <h4>העיקרון</h4><p>אתה כותב בעברית, וכל עובד מקבל בשפה שלו: תאילנדית, רוסית, ערבית, אמהרית ועוד. העובד עונה בשפה שלו, ואתה קורא את התשובה בעברית.</p>
@@ -511,7 +597,9 @@ function showHelp() {
   <h4>7. קריאת חירום</h4><p>לעובד יש כפתור חירום. כשהוא לוחץ עליו, מופיע אצלך פס אדום עם צליל, שם העובד, המיקום וכפתור חיוג. כדאי להפעיל התראות בדפדפן במסך "הגדרות".</p>
   <h4>8. מנהלים נוספים</h4><p>במסך "הגדרות" מופיע קוד מנהלים. מנהל נוסף נכנס עם המייל שלו, בוחר "הצטרפות כמנהל" ומקליד את הקוד.</p>
   <h4>9. כניסה למערכת</h4><p>מקלידים מייל ולוחצים "שליחת מייל כניסה". במייל שמגיע לוחצים על הקישור, והמערכת נפתחת מחוברת.</p>
-  <h4>10. התקנה כאפליקציה</h4><p>בטלפון: בתפריט הדפדפן בוחרים "הוספה למסך הבית". במחשב: לוחצים על סמל ההתקנה בשורת הכתובת.</p>
+  <h4>10. טפסים מותאמים</h4><p>אם הוגדרו לעסק טפסים, למשל בדיקת ציוד יומית, העובד ממלא אותם בטלפון בשפה שלו. במסך "טפסים" רואים את כל המילויים, והתשובות החופשיות מתורגמות לעברית. אפשר לייצא לאקסל.</p>
+  ${M.admin ? `<h4>11. בונה (רק לך)</h4><p>במסך "בונה" כותבים בעברית חופשית מה הלקוח צריך, ולוחצים "בנה לפי הבקשה". המערכת מתאימה את הצבעים, המודולים, שמות התפריט והטפסים. אפשר לתקן ידנית, ואחרי "שמירה והפעלה" השינוי פעיל מיד אצל הלקוח ואצל העובדים שלו. הטפסים מתורגמים אוטומטית לשפות העובדים. כדי להקים לקוח חדש: הגדרות, פתיחת עסק נוסף, בונים לו התאמה, ושולחים לו את קוד המנהלים.</p>` : ""}
+  <h4>התקנה כאפליקציה</h4><p>בטלפון: בתפריט הדפדפן בוחרים "הוספה למסך הבית". במחשב: לוחצים על סמל ההתקנה בשורת הכתובת.</p>
   <h4>חשוב לדעת</h4><p>התרגום אוטומטי ועלול לטעות. בהוראות בטיחות חשובות, ודא בעל פה שהעובד הבין.</p></div>`);
 }
 
@@ -539,7 +627,7 @@ const rpc = async (fn, args = {}) => ok(await sb.rpc(fn, { tok: K.tok, ...args }
 async function workerApp(tok) {
   K.tok = tok;
   try { K.me = await rpc("wt_me"); } catch (e) { if (/bad token/.test(e.message)) { ls.del("wt_tok"); return workerJoin(""); } return workerOffline(); }
-  await loadWorkerUi(K.me.lang || "en"); await loadFeed(); wRender();
+  K.cfg = K.me.config || {}; applyBrand(K.cfg); await loadWorkerUi(K.me.lang || "en"); await loadFeed(); wRender();
   clearInterval(K.poll); K.poll = setInterval(async () => { if (document.visibilityState !== "visible") return; const before = JSON.stringify(K.feed); await loadFeed(); if (JSON.stringify(K.feed) !== before && !$(".ov") && document.activeElement?.id !== "wt") wRender(true); }, 15000);
 }
 function workerOffline() { app().innerHTML = empty("globe", esc(t("offline")), `<button class="btn pri" onclick="location.reload()">↻</button>`); }
@@ -549,7 +637,8 @@ function wRender(keep) {
   const y = keep ? ($(".main")?.scrollTop || 0) : 0;
   const f = K.feed || { posts: [], tasks: [], docs: [] };
   const unread = f.posts.filter(p => !p.from_worker && !p.read).length, openT = f.tasks.filter(x => x.status === "open").length, needS = f.docs.filter(d => d.need_sign && !d.signed_at).length;
-  const tabs = [["home", "home", t("home"), 0], ["msgs", "msg", t("msgs"), unread], ["tasks", "tasks", t("tasks"), openT], ["docs", "doc", t("docs"), needS]];
+  const c = K.cfg || {}; const tabs = [["home", "home", t("home"), 0], ["msgs", "msg", t("msgs"), unread], modOn(c, "tasks") && ["tasks", "tasks", t("tasks"), openT], modOn(c, "docs") && ["docs", "doc", t("docs"), needS], modOn(c, "forms") && (c.forms || []).length && ["forms", "form", t("forms"), 0]].filter(Boolean);
+  if (!tabs.some(x => x[0] === K.tab)) K.tab = "home";
   app().innerHTML = `<div class="wapp"><header class="wtop">${LOGO}<div><b>${esc(K.me.company)}</b><small>${esc(t("hello"))}, ${esc(K.me.name)}</small></div><label class="lsel">${I("globe")}<select id="wl">${langOpts(wLang)}</select></label></header>
     <main class="main" id="wv"></main><nav class="tabs w">${tabs.map(([k, i, n, c]) => `<button data-v="${k}" class="${K.tab === k ? "on" : ""}"><span class="ti">${I(i)}${c ? `<i class="cnt">${c}</i>` : ""}</span><span>${esc(n)}</span></button>`).join("")}</nav></div>`;
   $$(".tabs button").forEach(b => b.onclick = () => { K.tab = b.dataset.v; wRender(); });
@@ -559,22 +648,23 @@ function wRender(keep) {
 const WV_ = {};
 WV_.home = async (v, f) => {
   const on = K.me.clocked === "in";
-  v.innerHTML = `<div class="clock ${on ? "on" : ""}"><small>${new Date().toLocaleDateString(wLang, { weekday: "long", day: "numeric", month: "long" })}</small>
+  const c = K.cfg || {};
+  v.innerHTML = `${modOn(c, "attendance") ? `<div class="clock ${on ? "on" : ""}"><small>${new Date().toLocaleDateString(wLang, { weekday: "long", day: "numeric", month: "long" })}</small>
       <div class="st"><span class="led"></span>${on ? `${esc(t("atWork"))} ${fmtT(K.me.clocked_at)}` : esc(t("notAtWork"))}</div>
-      <button class="btn big wide ${on ? "light" : "pri"}" id="ck">${on ? I("stop") + esc(t("clockOut")) : I("play") + esc(t("clockIn"))}</button></div>
-    <button class="sosbtn" id="sos">${I("alert")}<span>${esc(t("sos"))}</span></button>
+      <button class="btn big wide ${on ? "light" : "pri"}" id="ck">${on ? I("stop") + esc(t("clockOut")) : I("play") + esc(t("clockIn"))}</button></div>` : ""}
+    ${modOn(c, "sos") ? `<button class="sosbtn" id="sos">${I("alert")}<span>${esc(t("sos"))}</span></button>` : ""}
     ${f.posts.filter(p => p.kind === "announce" && !p.read).slice(-3).map(p => `<div class="ann">${I("megaphone")}<div><b>${esc(t("announce"))}</b><p dir="auto">${esc(trOf(p))}</p></div></div>`).join("")}
-    <section class="panel"><div class="ph"><h2>${esc(t("myHours"))}</h2></div><div id="hrs" class="list"><div class="spin"></div></div></section>`;
-  $("#ck").onclick = async () => { const k = on ? "out" : "in"; $("#ck").disabled = true; $("#ck").textContent = t("locating");
+    ${modOn(c, "attendance") ? `<section class="panel"><div class="ph"><h2>${esc(t("myHours"))}</h2></div><div id="hrs" class="list"><div class="spin"></div></div></section>` : ""}`;
+  if ($("#ck")) $("#ck").onclick = async () => { const k = on ? "out" : "in"; $("#ck").disabled = true; $("#ck").textContent = t("locating");
     const pos = await getPos(); if (!pos) toast(t("noLoc"));
     try { const at = await rpc("wt_clock", { k, la: pos?.lat ?? null, lo: pos?.lng ?? null }); K.me.clocked = k; K.me.clocked_at = at; toast(t("saved")); } catch (e) { toast(e.message, true); }
     wRender(); };
-  $("#sos").onclick = () => sheet(esc(t("sos")), `<p class="big-q">${esc(t("sosAsk"))}</p><div class="sfoot"><button class="btn danger-solid big" id="y">${I("alert")} ${esc(t("yes"))}</button><button class="btn big" id="n">${esc(t("cancel"))}</button></div>`, (o, close) => {
+  if ($("#sos")) $("#sos").onclick = () => sheet(esc(t("sos")), `<p class="big-q">${esc(t("sosAsk"))}</p><div class="sfoot"><button class="btn danger-solid big" id="y">${I("alert")} ${esc(t("yes"))}</button><button class="btn big" id="n">${esc(t("cancel"))}</button></div>`, (o, close) => {
     $("#n", o).onclick = close;
     $("#y", o).onclick = async () => { $("#y", o).disabled = true; const pos = await getPos();
       try { await rpc("wt_send", { txt: "SOS", slang: wLang, trs: { he: "קריאת חירום" }, k: "sos", m: pos ? { lat: pos.lat, lng: pos.lng } : {} }); close(); toast(t("sosSent")); } catch (e) { toast(e.message, true); } }; });
   const ann = f.posts.filter(p => p.kind === "announce" && !p.read).map(p => p.id); if (ann.length) rpc("wt_read", { pids: ann }).then(loadFeed);
-  try { const a = await rpc("wt_my_att"); const per = {}; a.slice().reverse().forEach(r => { const d = new Date(r.at).toLocaleDateString("en-CA"); (per[d] = per[d] || []).push(r); });
+  if ($("#hrs")) try { const a = await rpc("wt_my_att"); const per = {}; a.slice().reverse().forEach(r => { const d = new Date(r.at).toLocaleDateString("en-CA"); (per[d] = per[d] || []).push(r); });
     $("#hrs").innerHTML = Object.entries(per).reverse().slice(0, 7).map(([d, rs]) => { let ms = 0, op = null; rs.forEach(r => { if (r.kind === "in") op = r; else if (op) { ms += new Date(r.at) - new Date(op.at); op = null; } });
       return `<div class="li static"><div class="lt"><b>${new Date(d).toLocaleDateString(wLang, { weekday: "short", day: "numeric", month: "numeric" })}</b><small dir="ltr">${rs.map(r => new Date(r.at).toLocaleTimeString(wLang, { hour: "2-digit", minute: "2-digit" })).join(" – ")}</small></div><b class="num">${ms ? (ms / 36e5).toFixed(1) + " " + esc(t("hours")) : ""}</b></div>`; }).join("") || `<p class="muted pad">—</p>`; } catch { $("#hrs").innerHTML = `<p class="muted pad">—</p>`; }
 };
@@ -603,6 +693,25 @@ WV_.docs = (v, f) => {
       ${d.need_sign ? (d.signed_at ? `<div class="note ok">${I("check")}<div>${esc(t("signed"))} · ${new Date(d.signed_at).toLocaleString(wLang)}</div></div>` : `<label>${esc(t("signName"))}<input id="sn" value="${esc(K.me.name)}"></label><div class="sfoot"><button class="btn pri big wide" id="sg">${I("pen")} ${esc(t("sign"))}</button></div>`) : ""}`, (o, close) => {
       if ($("#sg", o)) $("#sg", o).onclick = async () => { const n = $("#sn", o).value.trim(); if (n.length < 2) return; $("#sg", o).disabled = true;
         try { await rpc("wt_sign", { did: d.id, n }); close(); toast(t("signed")); await loadFeed(); wRender(); } catch (e) { toast(e.message, true); } }; }); });
+};
+
+WV_.forms = async (v) => {
+  const c = K.cfg || {}; const tr = c.i18n?.[wLang] || {}; const L = (k, d) => (wLang !== "he" && tr[k]) || d;
+  let sent = []; try { sent = await rpc("wt_my_forms"); } catch {}
+  const todayStr = new Date().toLocaleDateString("en-CA"); const sentToday = id => sent.some(x => x.form_id === id && new Date(x.created_at).toLocaleDateString("en-CA") === todayStr);
+  v.innerHTML = (c.forms || []).length ? `<section class="panel"><div class="list">${c.forms.map(f => `<button class="li" data-f="${esc(f.id)}"><span class="av sq">${I("form")}</span><div class="lt"><b dir="auto">${esc(L(`f.${f.id}.title`, f.title))}</b>${f.desc ? `<small dir="auto">${esc(L(`f.${f.id}.desc`, f.desc))}</small>` : ""}</div>${sentToday(f.id) ? `<span class="pill on">${esc(t("sentToday"))}</span>` : ""}</button>`).join("")}</div></section>` : empty("form", esc(t("noForms")));
+  $$("[data-f]", v).forEach(b => b.onclick = () => { const f = c.forms.find(x => x.id === b.dataset.f);
+    const field = fl => { const lab = esc(L(`f.${f.id}.${fl.id}`, fl.label)) + (fl.required ? " *" : "");
+      if (fl.type === "yesno") return `<div class="fq"><span>${lab}</span><div class="seg yn" data-q="${esc(fl.id)}"><button data-v="yes">${esc(t("yesA"))}</button><button data-v="no">${esc(t("noA"))}</button></div></div>`;
+      if (fl.type === "choice") return `<label>${lab}<select data-q="${esc(fl.id)}"><option value=""></option>${(fl.options || []).map((op, i) => `<option value="${esc(op)}">${esc(L(`f.${f.id}.${fl.id}.o${i}`, op))}</option>`).join("")}</select></label>`;
+      return `<label>${lab}<input data-q="${esc(fl.id)}" type="${fl.type === "number" ? "number" : fl.type === "date" ? "date" : "text"}" dir="auto"></label>`; };
+    sheet(`<span dir="auto">${esc(L(`f.${f.id}.title`, f.title))}</span>`, `<div dir="auto">${f.fields.map(field).join("")}</div><div class="sfoot"><button class="btn pri big wide" id="fs">${I("send")} ${esc(t("submit"))}</button></div>`, (o, close) => {
+      $$(".yn", o).forEach(sg => $$("button", sg).forEach(bt => bt.onclick = () => { $$("button", sg).forEach(x => x.classList.toggle("on", x === bt)); sg.dataset.val = bt.dataset.v; }));
+      $("#fs", o).onclick = async () => { const ans = {}; let miss = false;
+        f.fields.forEach(fl => { const el = $(`[data-q="${fl.id}"]`, o); let val = fl.type === "yesno" ? (el.dataset.val ? el.dataset.val === "yes" : null) : el.value.trim();
+          if (fl.type === "number" && val !== "") val = Number(val); if (fl.required && (val === null || val === "")) miss = true; if (val !== null && val !== "") ans[fl.id] = val; });
+        if (miss) return toast(t("required"), true); $("#fs", o).disabled = true;
+        try { await rpc("wt_form_submit", { fid: f.id, ans }); close(); toast(t("sentOk")); wRender(true); } catch (e) { toast(e.message, true); $("#fs", o).disabled = false; } }; }); });
 };
 
 /* ---------- התחלה ---------- */
