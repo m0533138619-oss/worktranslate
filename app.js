@@ -146,12 +146,22 @@ function mgrDict(btn, ta) {
   const server = () => recToggle(btn, blob => dictInto(ta, blob, "he"), { noMic: "המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", rec: "מתמלל", stop: "עצירה ותמלול" });
   if (REC.r) return server();
   if (!SR || ls.get("wt_dict_srv")) return server();
-  const r = new SR(); r.lang = "he-IL"; r.continuous = true; r.interimResults = true; const base = ta.value.trim() ? ta.value.trim() + " " : ""; let got = false;
-  r.onresult = e => { let s = ""; for (const x of e.results) s += x[0].transcript; got = true; ta.value = base + s; ta.dispatchEvent(new Event("input")); };
+  const r = new SR(); r.lang = "he-IL"; r.continuous = true; r.interimResults = true; const base = ta.value.trim() ? ta.value.trim() + " " : ""; let got = false, live = "", rec = null;
+  // במקביל מקליטים, ובסוף מתמללים בשרת לגרסה מדויקת יותר
+  navigator.mediaDevices?.getUserMedia({ audio: true }).then(stream => { if (MD.r !== r) return stream.getTracks().forEach(x => x.stop());
+    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find(m => window.MediaRecorder?.isTypeSupported?.(m)) || "";
+    const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : {}); const ch = []; mr.ondataavailable = e => e.data.size && ch.push(e.data); mr.start(250); rec = { mr, stream, ch, t0: Date.now(), mime }; }).catch(() => {});
+  r.onresult = e => { let s = ""; for (const x of e.results) s += x[0].transcript; got = true; live = s; ta.value = base + s; ta.dispatchEvent(new Event("input")); };
   r.onerror = e => { if (e.error === "no-speech" || e.error === "aborted") return;
-    if (!got && ["network", "service-not-allowed", "language-not-supported"].includes(e.error)) { ls.set("wt_dict_srv", 1); MD.r = null; btn.classList.remove("rec"); server(); return; }
+    if (!got && ["network", "service-not-allowed", "language-not-supported"].includes(e.error)) { ls.set("wt_dict_srv", 1); MD.r = null; btn.classList.remove("rec"); if (rec) { rec.mr.stop(); rec.stream.getTracks().forEach(x => x.stop()); rec = null; } server(); return; }
     if (e.error === "not-allowed") toast("המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", true); };
-  r.onend = () => { if (MD.r === r) { try { r.start(); return; } catch {} } MD.r = null; btn.classList.remove("rec"); ta.focus(); };
+  r.onend = async () => { if (MD.r === r) { try { r.start(); return; } catch {} } MD.r = null; btn.classList.remove("rec");
+    if (rec) { await new Promise(res => { rec.mr.onstop = res; rec.mr.stop(); }); rec.stream.getTracks().forEach(x => x.stop());
+      if (Date.now() - rec.t0 > 900) { const blob = new Blob(rec.ch, { type: (rec.mr.mimeType || rec.mime || "audio/webm").split(";")[0] }); btn.disabled = true; ta.readOnly = true; ta.classList.add("refining");
+        try { const wav = await toWav(blob).catch(() => blob); const x = await ai("voice", { mime: (wav.type || "audio/webm").split(";")[0], data: await toB64(wav), targets: [], src_hint: "he", lang: "he", force_lang: "he", context: "The speaker speaks ONLY Hebrew (he). Transcribe exactly what was said, word for word, in Hebrew only, in Hebrew script. Never translate and never output any other language, even if a word sounds similar to another language." });
+          const text = (x?.transcript || "").trim(); if (text && ta.value.trim() === (base + live).trim()) { ta.value = base + text; ta.dispatchEvent(new Event("input")); } } catch {}
+        btn.disabled = false; ta.readOnly = false; ta.classList.remove("refining"); } }
+    ta.focus(); };
   try { r.start(); MD.r = r; btn.classList.add("rec"); btn.dataset.t = ""; toast("מדברים עכשיו. לחיצה נוספת עוצרת"); } catch { server(); }
 }
 // מתמלל אצל העובד: זיהוי הדיבור של הטלפון עצמו, בשפה של העובד
