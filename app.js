@@ -132,22 +132,38 @@ async function recToggle(btn, onDone, msgs) {
 // מתמלל: מקליטים, והבינה המלאכותית כותבת את הדיבור בתיבת הטקסט (אצל המנהל)
 async function dictInto(ta, blob, lang) {
   const ph = ta.placeholder; ta.disabled = true; ta.placeholder = "מתמלל…";
-  try { const r = await ai("voice", { mime: (blob.type || "audio/webm").split(";")[0], data: await toB64(blob), targets: [], src_hint: lang });
+  try { const r = await ai("voice", { mime: (blob.type || "audio/webm").split(";")[0], data: await toB64(blob), targets: [], src_hint: lang, lang, force_lang: lang, context: `The speaker speaks ONLY ${lang === "he" ? "Hebrew" : lang} (${lang}). Transcribe exactly what was said, word for word, in that language only, in its normal script. Never translate and never output any other language, even if a word sounds similar to another language.` });
     const text = (r?.transcript || "").trim(); if (!text) toast("לא נקלט דיבור. כדאי לנסות שוב, קרוב יותר למיקרופון", true);
     else ta.value = (ta.value.trim() ? ta.value.trim() + " " : "") + text;
   } catch { toast("התמלול לא הצליח כרגע. כדאי לנסות שוב", true); }
   ta.disabled = false; ta.placeholder = ph; ta.dispatchEvent(new Event("input")); ta.focus();
 }
+// מתמלל אצל המנהל: הדיבור נכתב בתיבה תוך כדי דיבור, נעול על עברית בלבד. אם המכשיר לא תומך, מקליטים ומתמללים בשרת
+const MD = { r: null };
+function mgrDict(btn, ta) {
+  if (MD.r) { const r = MD.r; MD.r = null; try { r.stop(); } catch {} return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const server = () => recToggle(btn, blob => dictInto(ta, blob, "he"), { noMic: "המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", rec: "מתמלל", stop: "עצירה ותמלול" });
+  if (REC.r) return server();
+  if (!SR || ls.get("wt_dict_srv")) return server();
+  const r = new SR(); r.lang = "he-IL"; r.continuous = true; r.interimResults = true; const base = ta.value.trim() ? ta.value.trim() + " " : ""; let got = false;
+  r.onresult = e => { let s = ""; for (const x of e.results) s += x[0].transcript; got = true; ta.value = base + s; ta.dispatchEvent(new Event("input")); };
+  r.onerror = e => { if (e.error === "no-speech" || e.error === "aborted") return;
+    if (!got && ["network", "service-not-allowed", "language-not-supported"].includes(e.error)) { ls.set("wt_dict_srv", 1); MD.r = null; btn.classList.remove("rec"); server(); return; }
+    if (e.error === "not-allowed") toast("המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", true); };
+  r.onend = () => { if (MD.r === r) { try { r.start(); return; } catch {} } MD.r = null; btn.classList.remove("rec"); ta.focus(); };
+  try { r.start(); MD.r = r; btn.classList.add("rec"); btn.dataset.t = ""; toast("מדברים עכשיו. לחיצה נוספת עוצרת"); } catch { server(); }
+}
 // מתמלל אצל העובד: זיהוי הדיבור של הטלפון עצמו, בשפה של העובד
 const WDICT = { r: null };
 function workerDict(btn, ta) {
-  if (WDICT.r) { WDICT.r.stop(); return; }
+  if (WDICT.r) { const r0 = WDICT.r; WDICT.r = null; try { r0.stop(); } catch {} return; }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return toast(t("dictNo"), true);
   const r = new SR(); WDICT.r = r; r.lang = wLang; r.interimResults = true; r.continuous = true; const base = ta.value.trim() ? ta.value.trim() + " " : "";
   btn.classList.add("rec"); btn.dataset.t = ""; toast(t("speakNow"));
   r.onresult = e => { let s = ""; for (const x of e.results) s += x[0].transcript; ta.value = base + s; ta.dispatchEvent(new Event("input")); };
   r.onerror = e => { if (e.error === "not-allowed" || e.error === "service-not-allowed") toast(t("noMic"), true); };
-  r.onend = () => { WDICT.r = null; btn.classList.remove("rec"); ta.focus(); };
+  r.onend = () => { if (WDICT.r === r) { try { r.start(); return; } catch {} } WDICT.r = null; btn.classList.remove("rec"); ta.focus(); };
   try { r.start(); } catch { WDICT.r = null; btn.classList.remove("rec"); toast(t("dictNo"), true); }
 }
 // הקראה בקול בשפת העובד (קול של הטלפון); לחיצה שנייה עוצרת
@@ -542,7 +558,7 @@ function bcastSheet() {
   sheet("הודעה לכל העובדים", `<p class="muted">כתוב בעברית. כל עובד יקבל את ההודעה בשפה שלו.</p>${M.site ? `<div class="seg" id="bsc"><button class="on" data-s="site">רק לעובדי ${esc(siteName(M.site))}</button><button data-s="all">לכל העובדים בכל האתרים</button></div>` : ""}${langs.length ? `<div class="chips">${langs.map(l => `<span class="chip">${esc(langName(l))}</span>`).join("")}</div>` : ""}
     <textarea id="tx" rows="6" placeholder="לדוגמה: מחר מתחילים בשש בבוקר. יש להגיע עם כובע ובקבוק מים."></textarea><div class="sfoot"><button type="button" class="btn mic dict" id="bdict" title="מתמלל: מדברים והטקסט נכתב בתיבה">${I("dict")}<span>מתמלל</span></button><button class="btn pri" id="sd">${I("send")} תרגום ושליחה</button></div>`, (o, close) => {
     $$("#bsc button", o).forEach(b => b.onclick = () => $$("#bsc button", o).forEach(x => x.classList.toggle("on", x === b)));
-    $("#bdict", o).onclick = () => recToggle($("#bdict", o), blob => dictInto($("#tx", o), blob, "he"), { noMic: "המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", rec: "מתמלל", stop: "עצירה ותמלול" });
+    $("#bdict", o).onclick = () => mgrDict($("#bdict", o), $("#tx", o));
     $("#sd", o).onclick = async () => { const text = $("#tx", o).value.trim(); if (!text) return; $("#sd", o).disabled = true; $("#sd", o).innerHTML = `<span class="sp"></span> מתרגם…`;
       const onlySite = M.site && $("#bsc .on", o)?.dataset.s === "site";
       if (onlySite) { const ws = M.workers.filter(w => w.active); const tr = await trTo(text, [...new Set(ws.map(w => w.lang))]);
@@ -570,7 +586,7 @@ async function openChat(wid, keep) {
       const tr = await trTo(text, [w.lang]);
       try { const r = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, worker_id: wid, kind: "msg", text, src_lang: "he", translations: tr, author: M.me.id, author_name: M.myName }).select("id").single()); ping("post", r.id); } catch (er) { toast(er.message, true); ta.value = text; }
       $("#cs").disabled = false; openChat(wid, true); };
-    $("#cdict").onclick = () => recToggle($("#cdict"), blob => dictInto($("#ct"), blob, "he"), { noMic: "המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", rec: "מתמלל: מדברים והטקסט נכתב בתיבה", stop: "עצירה ותמלול" });
+    $("#cdict").onclick = () => mgrDict($("#cdict"), $("#ct"));
     $("#cmic").onclick = () => recToggle($("#cmic"), blob => mgrVoice(wid, blob), { noMic: "המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", rec: "הקלטת הודעה קולית", stop: "עצירה ושליחה" });
     $("#cph").onclick = () => photoSheet({ title: "שליחת תמונה", pick: "צילום או בחירת תמונה", again: "בחירת תמונה אחרת", pen: "סימון", circle: "עיגול", undo: "ביטול", cap: `כמה מילים בעברית (לא חובה). ${w.name} יקבל ב${langName(w.lang || "en")}`, send: "תרגום ושליחה" },
       async (blob, cap) => { const [url, tr] = await Promise.all([upMedia(blob), cap ? trTo(cap, [w.lang]) : {}]);
@@ -973,7 +989,7 @@ function showHelp() {
   <h4>העובד לא הבין</h4><p>ליד כל הודעה אצל העובד יש כפתור "לא הבנתי". כשהוא לוחץ, מופיעה אצלך בשיחה הודעה שהוא לא הבין, עם כפתור "ניסוח פשוט יותר". הניסוח הפשוט נכתב בתיבה, ואתה מתקן אם צריך ושולח.</p>
   <h4>הקראה לעובד</h4><p>ליד כל הודעה ובכל הדרכה יש לעובד כפתור הקראה בקול בשפה שלו. זה עוזר לעובדים שקשה להם לקרוא. בשפות שאין להן קול בטלפון של העובד, ההקראה לא תעבוד.</p>
   <h4>תיקון תרגום ומילון העסק</h4><p>בשיחה, תחת "התרגום שנשלח", יש "התרגום לא נכון? תיקון". כותבים את המילה ומה הכוונה. המונח נשמר במילון העסק, וכל ההודעות מתורגמות לפיו מעכשיו. ההודעה עצמה מתורגמת מחדש. את המילון רואים ב"הגדרות".</p>
-  <h4>מתמלל</h4><p>בשיחה עם עובד, ליד כפתור ההקלטה, וגם ב"הודעה לכל העובדים", יש כפתור מתמלל. לוחצים, מדברים בעברית ולוחצים שוב: הדיבור נכתב כטקסט בתיבה. אפשר לתקן ורק אז לשלוח, והעובד מקבל אותו מתורגם. גם לעובד יש כפתור כזה בשפה שלו.</p>
+  <h4>מתמלל</h4><p>בשיחה עם עובד, ליד כפתור ההקלטה, וגם ב"הודעה לכל העובדים", יש כפתור מתמלל. לוחצים ומדברים בעברית: המילים נכתבות בתיבה תוך כדי דיבור, ולחיצה נוספת עוצרת. המתמלל מקשיב לעברית בלבד. אפשר לתקן ורק אז לשלוח, והעובד מקבל אותו מתורגם. גם לעובד יש כפתור כזה בשפה שלו.</p>
   <h4>7. קריאת חירום</h4><p>לעובד יש כפתור חירום. כשהוא לוחץ עליו, מופיע אצלך פס אדום עם צליל, שם העובד, המיקום וכפתור חיוג, וגם התראה לטלפון.</p>
   <h4>התראות לטלפון</h4><p>במסך "הגדרות" לוחצים "הפעלת התראות במכשיר הזה" ומאשרים. מעכשיו כל הודעה מעובד, הודעה קולית או קריאת חירום מקפיצה התראה, גם כשהמערכת סגורה, ותוכן ההודעה כבר מתורגם לעברית. צריך להפעיל בכל מכשיר בנפרד: בטלפון ובמחשב. העובד מקבל במסך הראשי כפתור "הפעלת התראות", ואז מקבל התראה על כל הודעה, משימה או הדרכה חדשה בשפה שלו. באייפון ההתראות עובדות רק אחרי "הוספה למסך הבית".</p>
   <h4>אתרי עבודה</h4><p>לעסק עם כמה אתרים, חוות או סניפים: ב"הגדרות", תחת "אתרי עבודה", מוסיפים אתרים, ובכרטיס של כל עובד בוחרים את האתר שלו. בראש המסך מופיעה בחירה "כל האתרים" או אתר מסוים, ואז הסקירה, העובדים, ההודעות, המשימות, הנוכחות והדוח החודשי מציגים רק את העובדים של האתר. "הודעה לכולם" כשאתר מסוים נבחר מאפשרת לשלוח רק לעובדי האתר.</p>
