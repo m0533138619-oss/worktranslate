@@ -62,6 +62,7 @@ const ICONS = {
   save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+  dict: '<rect x="7" y="2" width="5" height="9" rx="2.5"/><path d="M4 8a5.5 5.5 0 0 0 11 0M9.5 13.5V16M14 19h7M14 15.5h7M3 19h8"/>',
   mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>',
   camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
   circle: '<circle cx="12" cy="12" r="8"/>',
@@ -112,18 +113,39 @@ async function upMedia(blob) {
 const ping = (kind, id) => { if (id) sb.functions.invoke("ai", { body: { action: "push", kind, id } }).catch(() => {}); };
 const REC = { r: null };
 async function recToggle(btn, onDone, msgs) {
-  if (REC.r) { REC.r.stop(); return; }
+  if (REC.r) { if (REC.btn && REC.btn !== btn) return; REC.r.stop(); return; }
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast(msgs.noMic, true);
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast(msgs.noMic, true); }
   const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find(m => MediaRecorder.isTypeSupported?.(m)) || "";
-  const r = new MediaRecorder(stream, mime ? { mimeType: mime } : {}); const ch = []; REC.r = r; const t0 = Date.now();
+  const r = new MediaRecorder(stream, mime ? { mimeType: mime } : {}); const ch = []; REC.r = r; REC.btn = btn; const t0 = Date.now();
   btn.classList.add("rec"); btn.dataset.t = "0:00"; btn.title = msgs.stop;
   const tick = setInterval(() => { const sec = Math.floor((Date.now() - t0) / 1000); btn.dataset.t = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); if (sec >= 120) r.stop(); }, 250);
   r.ondataavailable = e => { if (e.data.size) ch.push(e.data); };
-  r.onstop = () => { clearInterval(tick); stream.getTracks().forEach(x => x.stop()); REC.r = null; btn.classList.remove("rec"); btn.title = msgs.rec;
+  r.onstop = () => { clearInterval(tick); stream.getTracks().forEach(x => x.stop()); REC.r = null; REC.btn = null; btn.classList.remove("rec"); btn.title = msgs.rec;
     const blob = new Blob(ch, { type: (r.mimeType || mime || "audio/webm").split(";")[0] }); if (Date.now() - t0 < 800 || blob.size < 500) return;
     toWav(blob).then(onDone, () => onDone(blob)); };
   r.start(250);
+}
+// מתמלל: מקליטים, והבינה המלאכותית כותבת את הדיבור בתיבת הטקסט (אצל המנהל)
+async function dictInto(ta, blob, lang) {
+  const ph = ta.placeholder; ta.disabled = true; ta.placeholder = "מתמלל…";
+  try { const r = await ai("voice", { mime: (blob.type || "audio/webm").split(";")[0], data: await toB64(blob), targets: [], src_hint: lang });
+    const text = (r?.transcript || "").trim(); if (!text) toast("לא נקלט דיבור. כדאי לנסות שוב, קרוב יותר למיקרופון", true);
+    else ta.value = (ta.value.trim() ? ta.value.trim() + " " : "") + text;
+  } catch { toast("התמלול לא הצליח כרגע. כדאי לנסות שוב", true); }
+  ta.disabled = false; ta.placeholder = ph; ta.dispatchEvent(new Event("input")); ta.focus();
+}
+// מתמלל אצל העובד: זיהוי הדיבור של הטלפון עצמו, בשפה של העובד
+const WDICT = { r: null };
+function workerDict(btn, ta) {
+  if (WDICT.r) { WDICT.r.stop(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return toast(t("dictNo"), true);
+  const r = new SR(); WDICT.r = r; r.lang = wLang; r.interimResults = true; r.continuous = true; const base = ta.value.trim() ? ta.value.trim() + " " : "";
+  btn.classList.add("rec"); btn.dataset.t = ""; toast(t("speakNow"));
+  r.onresult = e => { let s = ""; for (const x of e.results) s += x[0].transcript; ta.value = base + s; ta.dispatchEvent(new Event("input")); };
+  r.onerror = e => { if (e.error === "not-allowed" || e.error === "service-not-allowed") toast(t("noMic"), true); };
+  r.onend = () => { WDICT.r = null; btn.classList.remove("rec"); ta.focus(); };
+  try { r.start(); } catch { WDICT.r = null; btn.classList.remove("rec"); toast(t("dictNo"), true); }
 }
 const mediaHtml = m => `${m?.img ? `<a class="mimg" href="${esc(m.img)}" target="_blank" rel="noopener"><img src="${esc(m.img)}" loading="lazy" alt=""></a>` : ""}${m?.audio ? `<audio class="maud" controls preload="none" src="${esc(m.audio)}"></audio>` : ""}`;
 // עורך תמונה: צילום או בחירה, סימון בעט אדום או בעיגול, ושליחה
@@ -181,6 +203,7 @@ const W = {
   translatedFrom: "Translated from Hebrew", original: "Show original", hello: "Hello", logout: "Leave this workplace", leaveAsk: "Leave this workplace on this phone?",
   install: "Add to home screen", offline: "No internet connection", due: "Due", today: "Today", status: "Status", hours: "hours",
   forms: "Forms", submit: "Send", sentOk: "Sent. Thank you.", yesA: "Yes", noA: "No", required: "Please fill in all required fields", sentToday: "Sent today", noForms: "No forms",
+  dict: "Dictate: speak and the text is written for you", dictNo: "Dictation is not supported on this phone", speakNow: "Speak now…",
   rec: "Record a voice message", stopRec: "Stop and send", noMic: "The microphone is not available", voiceMsg: "Voice message", sending: "Sending…",
   photo: "Send a photo", pickPhoto: "Take or choose a photo", again: "Choose another photo", pen: "Draw", circle: "Circle", undo: "Undo", caption: "Add a few words (optional)",
   notifOn: "Turn on notifications", notifOk: "Notifications are on", notifNo: "Notifications were not allowed", safety: "Safety training", mustRead: "Please read and confirm",
@@ -212,6 +235,7 @@ async function boot() {
   if (join && !tok) return workerJoin(join);
   if (tok && !q.has("mgr")) return workerApp(tok);
   const { data } = await sb.auth.getSession();
+  if (data.session && (q.has("reset") || location.hash.includes("type=recovery"))) return mgrLogin("newpw");
   if (data.session) { if (location.hash.includes("access_token")) history.replaceState(null, "", APP); return mgrStart(); }
   if (q.has("mgr")) return mgrLogin();
   chooser();
@@ -225,27 +249,46 @@ function chooser() {
     <button class="choice" id="imMgr"><span class="ci">${I("briefcase")}</span><span><b>מנהל או בעל עסק</b><small>ניהול עובדים, הודעות, משימות ונוכחות</small></span>${I("chev", "end")}</button>
     <button class="choice" id="imW"><span class="ci">${I("user")}</span><span><b>עובד · Worker</b><small>Join with an invitation code</small></span>${I("chev", "end")}</button>
     <a class="lnk" href="landing.html">${I("globe")} על WorkTranslate</a></div>`);
-  $("#imMgr").onclick = mgrLogin; $("#imW").onclick = () => workerJoin("");
+  $("#imMgr").onclick = () => mgrLogin("in"); $("#imW").onclick = () => workerJoin("");
 }
 
 /* ======================================================================
    מנהל
    ====================================================================== */
 const M = { co: null, me: null, workers: [], view: "home", chatW: null, sub: null };
-function mgrLogin() {
+// כניסת מנהלים: מייל וסיסמה (בלי מייל אישור, כך שזה עובד לכל לקוח)
+function mgrLogin(mode = "in") {
   document.documentElement.dir = "rtl";
-  app().innerHTML = split(`<div class="fcard"><h2>כניסת מנהלים</h2><p class="muted">נשלח אליך מייל כניסה. אין צורך בסיסמה.</p>
-    <label>כתובת מייל<input id="em" type="email" dir="ltr" placeholder="name@company.co.il" value="${esc(ls.get("wt_em", ""))}"></label>
-    <button class="btn pri wide" id="sendc">${I("mail")} שליחת מייל כניסה</button>
-    <div id="codeBox" hidden><div class="note">${I("mail")}<div>המייל נשלח. אפשר ללחוץ על הקישור שבמייל, או להקליד כאן את הקוד אם הופיע בו.</div></div>
-      <label>קוד מהמייל<input id="cd" inputmode="numeric" dir="ltr" maxlength="10"></label><button class="btn pri wide" id="ver">כניסה</button></div>
-    <button class="btn ghost wide" id="back">${I("back")} חזרה</button></div>`);
-  $("#back").onclick = chooser;
-  $("#sendc").onclick = async () => { const em = $("#em").value.trim(); if (!/\S+@\S+\.\S+/.test(em)) return toast("כתובת המייל אינה תקינה", true);
-    ls.set("wt_em", em); $("#sendc").disabled = true;
-    try { ok(await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: true, emailRedirectTo: APP + "?mgr" } })); $("#codeBox").hidden = false; toast("המייל נשלח"); }
-    catch (e) { toast("השליחה נכשלה: " + e.message, true); } $("#sendc").disabled = false; };
-  $("#ver").onclick = async () => { try { ok(await sb.auth.verifyOtp({ email: $("#em").value.trim(), token: $("#cd").value.trim(), type: "email" })); mgrStart(); } catch (e) { toast("הקוד שגוי או שפג תוקפו", true); } };
+  const T0 = { in: "כניסת מנהלים", up: "פתיחת חשבון מנהל", reset: "איפוס סיסמה", newpw: "בחירת סיסמה חדשה" }[mode];
+  const sub = { in: "נכנסים עם המייל והסיסמה שבחרת.", up: "בוחרים מייל וסיסמה. אין צורך לאשר שום מייל.", reset: "נשלח אליך מייל עם קישור לבחירת סיסמה חדשה.", newpw: "מקלידים סיסמה חדשה, לפחות 6 תווים." }[mode];
+  app().innerHTML = split(`<div class="fcard"><h2>${T0}</h2><p class="muted">${sub}</p>
+    ${mode === "in" || mode === "up" ? `<div class="segtab"><button class="${mode === "in" ? "on" : ""}" id="tIn">כניסה</button><button class="${mode === "up" ? "on" : ""}" id="tUp">חשבון חדש</button></div>` : ""}
+    ${mode !== "newpw" ? `<label>כתובת מייל<input id="em" type="email" dir="ltr" autocomplete="email" placeholder="name@company.co.il" value="${esc(ls.get("wt_em", ""))}"></label>` : ""}
+    ${mode !== "reset" ? `<label>${mode === "in" ? "סיסמה" : "סיסמה (לפחות 6 תווים)"}<span class="pwrow"><input id="pw" type="password" dir="ltr" autocomplete="${mode === "in" ? "current-password" : "new-password"}"><button type="button" class="btn icon ghost" id="eye" title="הצגת הסיסמה">${I("eye")}</button></span></label>` : ""}
+    ${mode === "up" || mode === "newpw" ? `<label>הסיסמה שוב<input id="pw2" type="password" dir="ltr" autocomplete="new-password"></label>` : ""}
+    <button class="btn pri wide" id="go">${{ in: "כניסה", up: "פתיחת חשבון", reset: "שליחת קישור לאיפוס", newpw: "שמירת הסיסמה" }[mode]}</button>
+    ${mode === "in" ? `<button class="btn ghost wide" id="fp">שכחתי סיסמה</button>` : ""}
+    ${mode === "reset" ? `<button class="btn ghost wide" id="bin">${I("back")} חזרה לכניסה</button>` : mode !== "newpw" ? `<button class="btn ghost wide" id="back">${I("back")} חזרה</button>` : ""}</div>`);
+  $("#back") && ($("#back").onclick = chooser); $("#bin") && ($("#bin").onclick = () => mgrLogin("in"));
+  $("#tIn") && ($("#tIn").onclick = () => mgrLogin("in")); $("#tUp") && ($("#tUp").onclick = () => mgrLogin("up")); $("#fp") && ($("#fp").onclick = () => mgrLogin("reset"));
+  $("#eye") && ($("#eye").onclick = () => { const x = $("#pw"); x.type = x.type === "password" ? "text" : "password"; });
+  const go = $("#go"); const enter = e => { if (e.key === "Enter") go.click(); }; $$("input", app()).forEach(x => x.onkeydown = enter);
+  go.onclick = async () => {
+    const em = $("#em")?.value.trim(), pw = $("#pw")?.value || "", pw2 = $("#pw2")?.value;
+    if (mode !== "newpw" && !/\S+@\S+\.\S+/.test(em)) return toast("כתובת המייל אינה תקינה", true);
+    if (mode !== "reset" && pw.length < 6) return toast("הסיסמה צריכה להיות לפחות 6 תווים", true);
+    if ((mode === "up" || mode === "newpw") && pw !== pw2) return toast("שתי הסיסמאות אינן זהות", true);
+    if (em) ls.set("wt_em", em); go.disabled = true;
+    try {
+      if (mode === "in") { ok(await sb.auth.signInWithPassword({ email: em, password: pw })); return mgrStart(); }
+      if (mode === "up") { const d = ok(await sb.auth.signUp({ email: em, password: pw }));
+        if (!d.session) { try { ok(await sb.auth.signInWithPassword({ email: em, password: pw })); return mgrStart(); } catch { go.disabled = false; return toast("החשבון נפתח, אבל נדרש אישור במייל. אפשר לפנות אלינו לעזרה", true); } }
+        return mgrStart(); }
+      if (mode === "reset") { ok(await sb.auth.resetPasswordForEmail(em, { redirectTo: APP + "?mgr&reset" })); toast("אם המייל רשום אצלנו, נשלח אליו קישור. אם לא הגיע, אפשר לפנות אלינו"); go.disabled = false; return; }
+      if (mode === "newpw") { ok(await sb.auth.updateUser({ password: pw })); toast("הסיסמה נשמרה"); history.replaceState(null, "", APP); return mgrStart(); }
+    } catch (e) { go.disabled = false; const m = String(e.message || "");
+      toast(/Invalid login/i.test(m) ? "המייל או הסיסמה שגויים" : /already registered|already exists/i.test(m) ? "המייל הזה כבר רשום. אפשר להיכנס, או ללחוץ \"שכחתי סיסמה\"" : /rate limit/i.test(m) ? "יותר מדי ניסיונות. כדאי לנסות שוב בעוד כמה דקות" : "הפעולה לא הצליחה: " + m, true); }
+  };
 }
 async function mgrStart() {
   document.documentElement.dir = "rtl"; document.documentElement.lang = "he";
@@ -502,7 +545,7 @@ async function openChat(wid, keep) {
   const seen = ls.get("wt_seen_" + M.co.id, {}); seen[wid] = new Date().toISOString(); ls.set("wt_seen_" + M.co.id, seen);
   if (!keep || !$("#chatv")) {
     app().innerHTML = shell(`<div class="chatwrap"><div class="chat" id="chatv"></div>
-      <form class="composer" id="cf"><button type="button" class="btn icon ghost" id="cph" title="שליחת תמונה עם סימון">${I("camera")}</button><textarea id="ct" rows="1" placeholder="כתוב בעברית. ${esc(w.name)} יקבל ב${esc(langName(w.lang || "en"))}"></textarea><button type="button" class="btn icon mic" id="cmic" title="הקלטת הודעה קולית">${I("mic")}</button><button class="btn pri icon" id="cs" title="שליחה">${I("send")}</button></form></div>`,
+      <form class="composer" id="cf"><button type="button" class="btn icon ghost" id="cph" title="שליחת תמונה עם סימון">${I("camera")}</button><textarea id="ct" rows="1" placeholder="כתוב בעברית. ${esc(w.name)} יקבל ב${esc(langName(w.lang || "en"))}"></textarea><button type="button" class="btn icon mic dict" id="cdict" title="מתמלל: מדברים והטקסט נכתב בתיבה">${I("dict")}</button><button type="button" class="btn icon mic" id="cmic" title="הקלטת הודעה קולית">${I("mic")}</button><button class="btn pri icon" id="cs" title="שליחה">${I("send")}</button></form></div>`,
       `<div class="ttl chatt"><button class="btn icon ghost" id="bk" title="חזרה">${I("back")}</button>${avatar(w)}<div><h1>${esc(w.name)}</h1><small>כותב וקורא ב${esc(langName(w.lang || "en"))}</small></div></div>`,
       w.phone ? `<a class="btn" href="tel:${esc(w.phone)}">${I("phone")}<span>חיוג</span></a>` : "");
     bindShell(); $(".main").classList.add("nopad");
@@ -513,6 +556,7 @@ async function openChat(wid, keep) {
       const tr = await trTo(text, [w.lang]);
       try { const r = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, worker_id: wid, kind: "msg", text, src_lang: "he", translations: tr, author: M.me.id, author_name: M.myName }).select("id").single()); ping("post", r.id); } catch (er) { toast(er.message, true); ta.value = text; }
       $("#cs").disabled = false; openChat(wid, true); };
+    $("#cdict").onclick = () => recToggle($("#cdict"), blob => dictInto($("#ct"), blob, "he"), { noMic: "המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", rec: "מתמלל: מדברים והטקסט נכתב בתיבה", stop: "עצירה ותמלול" });
     $("#cmic").onclick = () => recToggle($("#cmic"), blob => mgrVoice(wid, blob), { noMic: "המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", rec: "הקלטת הודעה קולית", stop: "עצירה ושליחה" });
     $("#cph").onclick = () => photoSheet({ title: "שליחת תמונה", pick: "צילום או בחירת תמונה", again: "בחירת תמונה אחרת", pen: "סימון", circle: "עיגול", undo: "ביטול", cap: `כמה מילים בעברית (לא חובה). ${w.name} יקבל ב${langName(w.lang || "en")}`, send: "תרגום ושליחה" },
       async (blob, cap) => { const [url, tr] = await Promise.all([upMedia(blob), cap ? trTo(cap, [w.lang]) : {}]);
@@ -849,6 +893,7 @@ function showHelp() {
   <h4>4. משימות</h4><p>כל שורה היא משימה. בוחרים עובד מסוים או את כולם ותאריך. העובד מסמן כשסיים, ואתה רואה את השעה.</p>
   <h4>5. הדרכות בטיחות, נהלים ומסמכים</h4><p>לוחצים "הדרכה או נוהל". ב"הדרכת בטיחות" יש תבניות מוכנות לפתיחה: עבודה בחום, עבודה בגובה, הרמת משאות, ריסוס וחומרים מסוכנים וציוד מגן אישי. לוחצים על תבנית, מתקנים לפי העסק ומפרסמים. כל עובד מקבל את ההדרכה בשפה שלו, רואה אותה בראש המסך הראשי עד שהוא חותם "קראתי והבנתי", ומקבל התראה לטלפון. בעמוד המסמך רואים מי חתם ומתי, ואפשר להדפיס דוח. התבניות הן נקודת התחלה בלבד, ויש להתאים אותן להנחיות הממונה על הבטיחות.</p>
   <h4>6. נוכחות ודוח חודשי</h4><p>העובד מחתים "התחלת עבודה" ו"סיום עבודה" בטלפון, והמיקום נשמר. במסך "נוכחות" רואים שעות לפי יום, את המיקום על המפה, ואפשר לייצא לאקסל. "דוח חודשי" מפיק דף מסודר לכל עובד: ימי עבודה, כניסה ויציאה בכל יום, סך השעות, משימות שבוצעו והדרכות שנחתמו, עם מקום לחתימת העובד והמנהל. בוחרים חודש ועובד, או את כל העובדים, והדוח נפתח להדפסה. כדי לשמור כ־PDF בוחרים במסך ההדפסה "שמירה כ־PDF".</p>
+  <h4>מתמלל</h4><p>בשיחה עם עובד, ליד כפתור ההקלטה, יש כפתור מתמלל. לוחצים, מדברים בעברית ולוחצים שוב: הדיבור נכתב כטקסט בתיבה. אפשר לתקן ורק אז לשלוח, והעובד מקבל אותו מתורגם. גם לעובד יש כפתור כזה בשפה שלו.</p>
   <h4>7. קריאת חירום</h4><p>לעובד יש כפתור חירום. כשהוא לוחץ עליו, מופיע אצלך פס אדום עם צליל, שם העובד, המיקום וכפתור חיוג, וגם התראה לטלפון.</p>
   <h4>התראות לטלפון</h4><p>במסך "הגדרות" לוחצים "הפעלת התראות במכשיר הזה" ומאשרים. מעכשיו כל הודעה מעובד, הודעה קולית או קריאת חירום מקפיצה התראה, גם כשהמערכת סגורה, ותוכן ההודעה כבר מתורגם לעברית. צריך להפעיל בכל מכשיר בנפרד: בטלפון ובמחשב. העובד מקבל במסך הראשי כפתור "הפעלת התראות", ואז מקבל התראה על כל הודעה, משימה או הדרכה חדשה בשפה שלו. באייפון ההתראות עובדות רק אחרי "הוספה למסך הבית".</p>
   <h4>אתרי עבודה</h4><p>לעסק עם כמה אתרים, חוות או סניפים: ב"הגדרות", תחת "אתרי עבודה", מוסיפים אתרים, ובכרטיס של כל עובד בוחרים את האתר שלו. בראש המסך מופיעה בחירה "כל האתרים" או אתר מסוים, ואז הסקירה, העובדים, ההודעות, המשימות, הנוכחות והדוח החודשי מציגים רק את העובדים של האתר. "הודעה לכולם" כשאתר מסוים נבחר מאפשרת לשלוח רק לעובדי האתר.</p>
@@ -856,7 +901,7 @@ function showHelp() {
   <h4>המנוי</h4><p>המחיר נקבע לפי מספר העובדים הפעילים, וכל האפשרויות כלולות בכל מדרגה. במסלול החינמי אפשר מספר קטן של עובדים. ב"הגדרות", תחת "המנוי", לוחצים "שדרוג למנוי", בוחרים מדרגה, משלמים לפי ההוראות ולוחצים "שלחתי תשלום". אחרי אישור התשלום המנוי נפתח. עובד שכבר לא עובד אפשר לסמן "לא פעיל", והוא לא נספר.</p>
   ${M.admin ? `<h4>ניהול מנויים (רק לך)</h4><p>בראש מסך "בונה" מופיעות בקשות המנוי החדשות, ומקבלים עליהן גם התראה לטלפון. ליד כל בקשה רואים את המדרגה שהלקוח בחר ואת המחיר. אחרי שהתשלום הגיע, לוחצים "הפעלה לחודש". בטבלת העסקים בוחרים מדרגה ומאריכים בחודש או בשנה, או מבטלים. ב"הגדרות המסלול" משנים את מספר העובדים בחינם, את המדרגות והמחירים, ואת הוראות התשלום שהלקוח רואה.</p>` : ""}
   <h4>8. מנהלים נוספים</h4><p>במסך "הגדרות" מופיע קוד מנהלים. מנהל נוסף נכנס עם המייל שלו, בוחר "הצטרפות כמנהל" ומקליד את הקוד.</p>
-  <h4>9. כניסה למערכת</h4><p>מקלידים מייל ולוחצים "שליחת מייל כניסה". במייל שמגיע לוחצים על הקישור, והמערכת נפתחת מחוברת.</p>
+  <h4>9. כניסה למערכת</h4><p>נכנסים עם מייל וסיסמה. בפעם הראשונה בוחרים "חשבון חדש", מקלידים מייל וסיסמה, ונכנסים מיד, בלי לחכות למייל. מי ששכח סיסמה לוחץ "שכחתי סיסמה".</p>
   <h4>10. טפסים מותאמים</h4><p>אם הוגדרו לעסק טפסים, למשל בדיקת ציוד יומית, העובד ממלא אותם בטלפון בשפה שלו. במסך "טפסים" רואים את כל המילויים, והתשובות החופשיות מתורגמות לעברית. אפשר לייצא לאקסל.</p>
   ${M.admin ? `<h4>11. בונה (רק לך)</h4><p>במסך "בונה" כותבים בעברית חופשית מה הלקוח צריך, ולוחצים "בנה לפי הבקשה". המערכת מתאימה את הצבעים, המודולים, שמות התפריט והטפסים. אפשר לתקן ידנית, ואחרי "שמירה והפעלה" השינוי פעיל מיד אצל הלקוח ואצל העובדים שלו. הטפסים מתורגמים אוטומטית לשפות העובדים. כדי להקים לקוח חדש: הגדרות, פתיחת עסק נוסף, בונים לו התאמה, ושולחים לו את קוד המנהלים.</p>` : ""}
   <h4>מדריך למעסיק חדש</h4><p>מדריך קצר בחמישה צעדים, שאפשר לשלוח ללקוח או להדפיס: <a href="start.html" target="_blank">איך מתחילים</a>.</p>
@@ -940,11 +985,12 @@ WV_.msgs = (v, f) => {
   v.innerHTML = `<div class="chat">${ps.map(p => { const mine = p.from_worker; const txt = mine ? p.text : trOf(p); const tr = !mine && txt !== p.text;
     return `<div class="msg ${mine ? "out" : "in"} ${p.kind}"><div class="bub">${p.kind === "announce" ? `<b class="annt">${I("megaphone")} ${esc(t("announce"))}</b>` : p.kind === "sos" ? `<b class="sost">${I("alert")} ${esc(t("sos"))}</b>` : ""}${mediaHtml(p.meta)}<span class="tx" dir="auto">${p.kind === "sos" ? "" : esc(txt)}</span>
       ${tr ? `<details><summary>${esc(t("original"))}</summary><span dir="rtl">${esc(p.text)}</span></details>` : ""}<small>${!mine ? esc(p.author_name || t("fromMgr")) + " · " : ""}${new Date(p.created_at).toLocaleString(wLang, { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}</small></div></div>`; }).join("") || empty("msg", esc(t("noMsgs")))}</div>`;
-  const comp = document.createElement("form"); comp.className = "composer"; comp.innerHTML = `<button type="button" class="btn icon ghost" id="wph" title="${esc(t("photo"))}">${I("camera")}</button><textarea rows="1" id="wt" placeholder="${esc(t("write"))}" dir="auto"></textarea><button type="button" class="btn icon mic" id="wmic" title="${esc(t("rec"))}">${I("mic")}</button><button class="btn pri icon">${I("send")}</button>`;
+  const comp = document.createElement("form"); comp.className = "composer"; comp.innerHTML = `<button type="button" class="btn icon ghost" id="wph" title="${esc(t("photo"))}">${I("camera")}</button><textarea rows="1" id="wt" placeholder="${esc(t("write"))}" dir="auto"></textarea><button type="button" class="btn icon mic dict" id="wdict" title="${esc(t("dict"))}">${I("dict")}</button><button type="button" class="btn icon mic" id="wmic" title="${esc(t("rec"))}">${I("mic")}</button><button class="btn pri icon">${I("send")}</button>`;
   app().querySelector(".wapp").insertBefore(comp, $(".tabs"));
   comp.onsubmit = async e => { e.preventDefault(); const txt = $("#wt").value.trim(); if (!txt) return; $("#wt").value = "";
     try { const pid = await rpc("wt_send", { txt, slang: wLang, trs: {}, k: "msg", m: {} }); ping("post", pid); await loadFeed(); wRender(); } catch (er) { toast(er.message, true); $("#wt").value = txt; } };
   const wsend = async (m, txt = "") => { const pid = await rpc("wt_send", { txt, slang: wLang, trs: {}, k: "msg", m }); ping("post", pid); await loadFeed(); wRender(); };
+  $("#wdict").onclick = () => workerDict($("#wdict"), $("#wt"));
   $("#wmic").onclick = () => recToggle($("#wmic"), async blob => { toast(t("sending")); try { await wsend({ audio: await upMedia(blob) }); } catch (e) { toast(e.message, true); } }, { noMic: t("noMic"), rec: t("rec"), stop: t("stopRec") });
   $("#wph").onclick = () => photoSheet({ title: t("photo"), pick: t("pickPhoto"), again: t("again"), pen: t("pen"), circle: t("circle"), undo: t("undo"), cap: t("caption"), send: t("submit") },
     async (blob, cap) => { await wsend({ img: await upMedia(blob) }, cap); });

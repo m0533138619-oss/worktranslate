@@ -42,6 +42,8 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .choice:hover{border-color:var(--acc2);box-shadow:0 0 0 3px rgba(20,184,166,.1)}.choice b{display:block;font-weight:600}.choice small{color:var(--mut)}.choice>span:nth-child(2){flex:1}
 .ci{width:44px;height:44px;border-radius:11px;background:var(--accbg);color:var(--acc);display:grid;place-items:center}.ci .i{width:22px;height:22px}
 .choice .end{color:#94a3b8}
+.segtab{display:flex;gap:4px;background:var(--line);padding:4px;border-radius:10px;margin:4px 0 14px}.segtab button{flex:1;border:0;background:transparent;padding:9px;border-radius:8px;font:inherit;font-weight:600;color:var(--ink2);cursor:pointer}.segtab button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.pwrow{display:flex;gap:6px;align-items:center}.pwrow input{flex:1}
 .lnk{display:inline-flex;gap:6px;align-items:center;color:var(--acc);text-decoration:none;margin-top:10px;font-weight:500}
 .note{display:flex;gap:10px;background:var(--accbg);border:1px solid #ccfbf1;border-radius:10px;padding:12px;margin:16px 0;font-size:14px;color:var(--ink2)}.note .i{color:var(--acc);margin-top:2px}.note.ok{background:var(--okbg);border-color:#a7f3d0}
 .seg{display:flex;background:#f1f5f9;border-radius:10px;padding:4px;margin:0 0 18px}.seg button{flex:1;border:0;background:none;padding:8px;border-radius:7px;cursor:pointer;font-weight:500;color:var(--mut)}.seg button.on{background:#fff;color:var(--ink);box-shadow:var(--sh)}
@@ -162,6 +164,7 @@ input[type=color]{height:42px;padding:4px}
 /* קול, תמונות, התראות, בטיחות */
 .btn.mic{background:#fff;border:1px solid var(--line);color:var(--ink2);position:relative}
 .btn.mic.rec{background:var(--bad);border-color:var(--bad);color:#fff;width:auto;padding:8px 12px;animation:recp 1.2s ease-in-out infinite}
+.btn.mic.dict svg{width:22px;height:22px}
 .btn.mic.rec::after{content:attr(data-t);font-weight:600;font-size:13px;margin-inline-start:6px;font-variant-numeric:tabular-nums}
 @keyframes recp{50%{box-shadow:0 0 0 6px rgba(185,28,28,.18)}}
 .maud{display:block;width:240px;max-width:100%;height:40px;margin:2px 0 4px}
@@ -201,7 +204,7 @@ input[type=color]{height:42px;padding:4px}
 .tsel{width:auto;margin:0 4px 0 0;padding:5px 8px;font-size:13px;height:32px}.trows .row2{margin-bottom:-6px}
 </style></head>
 <body><div id="app"><div class="spin"></div></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="supabase.js"></script>
+<script src="qrcode.js"></script>
 <script src="config.js"></script><script src="langs.js"></script><script src="app.js"></script>
 </body></html>
