@@ -124,6 +124,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .sosbar a{color:#fff;display:inline-flex;gap:6px;align-items:center;font-weight:600}.sosbar .btn{margin-inline-start:auto;background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.3);color:#fff}
 .spin{width:28px;height:28px;border:3px solid #e2e8f0;border-top-color:var(--acc);border-radius:50%;margin:48px auto;animation:sp .8s linear infinite}.sp{width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}
 /* ---- צ'אט ---- */
+.shell{grid-template-rows:minmax(0,1fr)}.shell>.body,.shell>.side{min-height:0}.shell>.side{overflow-y:auto}.shell .main,.wapp .main,.chat{min-height:0}@media(max-width:900px){.shell{grid-template-rows:minmax(0,1fr) auto}}
 .chatwrap{display:flex;flex-direction:column;height:100%;min-height:0}
 .chat{flex:1;overflow-y:auto;padding:24px 32px;display:flex;flex-direction:column;gap:8px;background:#f8fafc}
 @media(max-width:900px){.chat{padding:16px 12px}}
@@ -166,7 +167,8 @@ input[type=color]{height:42px;padding:4px}
 /* קול, תמונות, התראות, בטיחות */
 .btn.mic{background:#fff;border:1px solid var(--line);color:var(--ink2);position:relative}
 .btn.mic.rec{background:var(--bad);border-color:var(--bad);color:#fff;width:auto;padding:8px 12px;animation:recp 1.2s ease-in-out infinite}
-.btn.mic.dict svg{width:22px;height:22px}
+@media(max-width:900px){.grid .pill{white-space:normal;text-align:center}.ttl small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar{gap:8px}.bar .acts{flex-wrap:nowrap;flex:none}.bar .sitef select{max-width:92px;text-overflow:ellipsis}.bar .ttl{flex:1 1 auto}}
+.btn.mic.rec::before{content:"";position:absolute;inset-inline:6px;bottom:3px;height:3px;border-radius:3px;background:#fff;transform:scaleX(var(--lv,0));transition:transform .12s}.btn.mic.dict svg{width:22px;height:22px}
 textarea.refining{background:linear-gradient(90deg,#f0fdfa,#fff,#f0fdfa);background-size:200% 100%;animation:refsh 1.2s linear infinite}@keyframes refsh{to{background-position:-200% 0}}
 .wacts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.wa{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 10px;font:inherit;font-size:13px;color:var(--ink2);cursor:pointer}.wa svg{width:15px;height:15px}.wa:disabled{opacity:.5}
 .nu{display:flex;gap:8px;margin-top:6px;padding:8px 10px;border-radius:10px;background:var(--warnbg);color:var(--warn);font-size:13px}.nu svg{width:18px;height:18px;flex-shrink:0}.nu b{display:block}.nu small{display:block;color:var(--ink2);margin:2px 0 6px}

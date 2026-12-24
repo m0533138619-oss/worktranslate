@@ -13,7 +13,17 @@ const app = () => $("#app");
 const toast = (m, bad) => { const el = document.createElement("div"); el.className = "toast" + (bad ? " bad" : ""); el.innerHTML = (bad ? I("alert") : I("check")) + `<span>${esc(m)}</span>`; document.body.appendChild(el); setTimeout(() => el.remove(), 3400); };
 const fmtT = d => new Date(d).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
 const fmtD = d => new Date(d).toLocaleDateString("he-IL", { day: "numeric", month: "numeric" });
-const today = () => new Date().toISOString().slice(0, 10);
+// תאריך לפי שעון המקום (לא UTC): אחרי חצות זה כבר היום החדש
+const dayOf = d => new Date(d).toLocaleDateString("en-CA"), today = () => dayOf(new Date());
+const dayStart = ymd => new Date(ymd + "T00:00:00");
+// זוגות כניסה ויציאה. משמרת שעוברת את חצות נספרת במלואה ביום שבו התחילה; כניסה בלי יציאה 20 שעות נחשבת "לא הוחתמה יציאה"
+const MAX_SHIFT = 20 * 36e5;
+function shifts(rows) { const by = {}; rows.slice().sort((a, b) => new Date(a.at) - new Date(b.at)).forEach(r => (by[r.worker_id || "me"] ||= []).push(r)); const out = [];
+  for (const [wid, rs] of Object.entries(by)) { let op = null; for (const r of rs) { if (r.kind === "in") { if (op) out.push({ wid, in: op, out: null }); op = r; } else if (op && new Date(r.at) - new Date(op.at) <= MAX_SHIFT) { out.push({ wid, in: op, out: r }); op = null; } else { if (op) out.push({ wid, in: op, out: null }); op = null; out.push({ wid, in: null, out: r }); } } if (op) out.push({ wid, in: op, out: null, open: Date.now() - new Date(op.at) <= MAX_SHIFT }); }
+  const days = {}; for (const x of out) { const day = dayOf((x.in || x.out).at), d = days[x.wid + "|" + day] ||= { wid: x.wid, day, ms: 0, first: null, last: null, open: false, miss: false, loc: null, list: [] }; d.list.push(x);
+    if (x.in && x.out) d.ms += new Date(x.out.at) - new Date(x.in.at); if (x.in && !d.first) d.first = x.in; if (x.out) d.last = x.out; if (x.open) d.open = true; else if (x.in && !x.out) d.miss = true; const l = [x.in, x.out].find(z => z?.lat != null); if (l && !d.loc) d.loc = l; }
+  return Object.values(days).map(d => ({ ...d, hours: d.ms / 36e5 })); }
+const csvCell = x => { let v = String(x ?? ""); if (/^[=+\-@\t]/.test(v) && !/^-?\d+(\.\d+)?$/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
 const langOpts = sel => LANGS.map(([c, n]) => `<option value="${c}" ${c === sel ? "selected" : ""}>${esc(n)}</option>`).join("");
 // תווית שפה נקייה במקום דגלים
 const lc = c => `<span class="lc">${esc((c || "en").toUpperCase())}</span>`;
@@ -76,6 +86,11 @@ const I = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none
 const LOGO = `<svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#0b2545"/><path d="M9 13l4.2 14L18 15.5 22.8 27 27 13" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="31" cy="12" r="2.6" fill="#14b8a6"/></svg>`;
 const brand = (sub = "") => `<div class="brand">${LOGO}<div><b>WorkTranslate</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
 
+const isNet = m => navigator.onLine === false || /fetch|network|timeout|load failed/i.test(m);
+const errHe = e => { const m = String(e?.message || e || ""); return isNet(m) ? "אין חיבור כרגע. בדוק את האינטרנט ונסה שוב" : /[א-ת]/.test(m) ? m : "הפעולה לא הצליחה. נסה שוב"; };
+const errW = e => isNet(String(e?.message || e || "")) ? t("offline") : t("failed");
+addEventListener("unhandledrejection", e => { const m = String(e.reason?.message || e.reason || ""); if (/AbortError|play\(\)|ResizeObserver/i.test(m + (e.reason?.name || "")) || Date.now() - (window._errAt || 0) < 5000) return; window._errAt = Date.now(); if ($(".wapp")) toast(errW(e.reason), true); else if ($(".shell")) toast(errHe(e.reason), true); });
+
 /* ---------- תרגום (דרך המנהל המחובר) ---------- */
 async function ai(action, body) {
   const call = sb.functions.invoke("ai", { body: { action, ...body } });
@@ -85,10 +100,31 @@ async function ai(action, body) {
 }
 // מילון העסק: מונחים שהמנהל תיקן, נשלחים עם כל תרגום
 const gloss = () => (M.cfg?.glossary || []).filter(g => g?.term);
+const SCRIPTS = { he: "Hebrew", yi: "Hebrew", ar: "Arabic", fa: "Arabic", ur: "Arabic", ps: "Arabic", ru: "Cyrillic", uk: "Cyrillic", bg: "Cyrillic", be: "Cyrillic", kk: "Cyrillic", mn: "Cyrillic", th: "Thai", hi: "Devanagari", ne: "Devanagari", mr: "Devanagari", am: "Ethiopic", ti: "Ethiopic", el: "Greek", ka: "Georgian", hy: "Armenian", bn: "Bengali", ta: "Tamil", te: "Telugu", my: "Myanmar", km: "Khmer", lo: "Lao", si: "Sinhala", ko: "Hangul", zh: "Han" };
+const LATIN = "en es fr de it pt nl pl ro hu cs sk sv no da fi tr vi id ms tl fil sw ha yo so zu af sq hr sl et lv lt is ga ca eu".split(" ");
+function inScript(text, lang) { const sc = SCRIPTS[lang] || (LATIN.includes(lang) ? "Latin" : null), all = String(text || "").match(/\p{L}/gu) || []; if (!sc || !all.length) return true;
+  return (String(text).match(new RegExp(`\\p{Script=${sc}}`, "gu")) || []).length / all.length >= .5; }
+const plain = x => String(x || "").replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+// תרגום שחזר בשפה אחרת נשלח שוב, ואם גם אז הוא לא נכון הוא לא נשמר ולא מגיע לעובד
+async function aiTr(body) {
+  const want = body.targets || [], src = String(body.text || ""), long = src.split(/\s+/).length >= 3 && !/https?:/.test(src), wrong = tr => want.filter(l => tr?.[l] && !inScript(tr[l], l) && (plain(tr[l]) !== plain(src) || long));
+  const res = await ai("translate", body), w = wrong(res?.translations); if (!w.length) return res; const tr = { ...res.translations };
+  try { const r2 = await ai("translate", { ...body, targets: w, context: `Write each translation only in its target language (${w.join(", ")}), in its own script.` }); w.forEach(l => { tr[l] = r2?.translations?.[l]; }); } catch { w.forEach(l => delete tr[l]); }
+  wrong(tr).forEach(l => delete tr[l]); return { ...res, translations: tr };
+}
+const only = l => `The speaker speaks ONLY ${l === "he" ? "Hebrew" : langName(l)} (${l}). Transcribe exactly what was said, word for word, in that language only, in its normal script. Never translate and never output any other language, even if a word sounds similar to another language. If there is no clear speech, return an empty transcript and do not guess.`;
+// תמלול נעול על שפת הדובר, עם תרגום. טקסט בכתב של שפה אחרת הוא רעש שהמנוע ניחש
+async function hear(blob, lang, targets = []) {
+  const wav = /wav/.test(blob.type) ? blob : await toWav(blob).catch(() => blob), data = await toB64(wav); let text = "", tr = {}, err = null;
+  for (let n = 0; n < 2; n++) { try { const x = await ai("voice", { mime: (wav.type || "audio/webm").split(";")[0], data, targets, src_hint: lang, lang, force_lang: lang, context: only(lang), glossary: gloss() }); err = null; text = (x?.transcript || "").trim(); tr = x?.translations || {}; if (!text || inScript(text, lang)) break; text = ""; } catch (e) { err = e; } }
+  if (err) throw err; if (!text) return { text: "", tr: {} }; const out = {}; targets.forEach(l => { if (l === lang) out[l] = text; else if (tr[l] && inScript(tr[l], l)) out[l] = tr[l]; });
+  const miss = targets.filter(l => !out[l]); if (miss.length) { try { Object.assign(out, (await aiTr({ text, targets: miss, src_hint: lang, glossary: gloss() }))?.translations || {}); } catch (e) { console.warn(e); } }
+  return { text, tr: out };
+}
 async function trTo(text, langs, silent) {
   const targets = [...new Set(langs.filter(l => l && l !== "he"))];
   if (!targets.length || !text.trim()) return {};
-  try { const r = await ai("translate", { text, targets, src_hint: "he", glossary: gloss() }); const o = {}; targets.forEach(l => { const v = r?.translations?.[l]; if (v) o[l] = v; }); return o; }
+  try { const r = await aiTr({ text, targets, src_hint: "he", glossary: gloss() }); const o = {}; targets.forEach(l => { const v = r?.translations?.[l]; if (v) o[l] = v; }); return o; }
   catch (e) { if (!silent) toast("התרגום לא הצליח כרגע. ההודעה נשמרה בעברית ותתורגם שוב בהמשך", true); return {}; }
 }
 
@@ -101,7 +137,7 @@ async function toWav(blob) {
   const buf = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close?.();
   const rate = 16000, len = Math.ceil(buf.duration * rate);
   const off = new OfflineAudioContext(1, len, rate); const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
-  const pcm = (await off.startRendering()).getChannelData(0);
+  const pcm = levelPcm((await off.startRendering()).getChannelData(0));
   const dv = new DataView(new ArrayBuffer(44 + pcm.length * 2)); const w = (o, str) => [...str].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
   w(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
   dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, "data"); dv.setUint32(40, pcm.length * 2, true);
@@ -114,17 +150,29 @@ async function upMedia(blob) {
   return sb.storage.from("wt-media").getPublicUrl(path).data.publicUrl;
 }
 const ping = (kind, id) => { if (id) sb.functions.invoke("ai", { body: { action: "push", kind, id } }).catch(() => {}); };
+// הגברה אוטומטית של קול חלש, בלי לעוות קול חזק
+function boostMic(raw) { try { const ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== "running") ac.resume?.().catch?.(() => {});
+  const src = ac.createMediaStreamSource(raw), hp = ac.createBiquadFilter(), g = ac.createGain(), lim = ac.createDynamicsCompressor(), out = ac.createMediaStreamDestination(), an = ac.createAnalyser(); hp.type = "highpass"; hp.frequency.value = 80; g.gain.value = 3; an.fftSize = 2048; lim.threshold.value = -8; lim.ratio.value = 20; lim.attack.value = .002; lim.release.value = .15;
+  src.connect(hp); hp.connect(an); hp.connect(g); g.connect(lim); lim.connect(out); const buf = new Float32Array(2048); let noise = .001, gain = 3; const o = { stream: out.stream, level: 0, ok: () => ac.state === "running" };
+  const iv = setInterval(() => { an.getFloatTimeDomainData(buf); let e = 0; for (const x of buf) e += x * x; const rms = Math.sqrt(e / buf.length); o.level = Math.min(1, rms * gain * 5); if (rms < noise * 2.5 || rms < .0012) { if (rms > 1e-6) noise = Math.max(.0003, Math.min(.02, noise * .95 + rms * .05)); return; }
+    noise = Math.min(.02, noise * 1.01); const want = Math.max(1, Math.min(7, .11 / rms)); gain += (want - gain) * (want < gain ? .5 : .25); g.gain.setTargetAtTime(gain, ac.currentTime, .04); }, 80);
+  o.stop = () => { clearInterval(iv); ac.close?.().catch?.(() => {}); }; return o; } catch { return null; } }
+async function openMic() { const raw = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } }), b = boostMic(raw); if (b && !b.ok()) await new Promise(r => setTimeout(r, 300));
+  const use = b?.ok(); if (b && !use) b.stop(); return { stream: use ? b.stream : raw, level: () => use ? b.level : 0, stop: () => { raw.getTracks().forEach(x => x.stop()); if (use) b.stop(); } }; }
+function levelPcm(pcm) { const a = [], st = Math.max(1, Math.floor(pcm.length / 8000)); for (let i = 0; i < pcm.length; i += st) a.push(Math.abs(pcm[i])); a.sort((x, y) => x - y); const top = a[Math.floor(a.length * .99)] || 0; if (top < .0015) return pcm; const g = Math.min(15, .7 / top); return g <= 1.05 ? pcm : pcm.map(x => Math.max(-1, Math.min(1, x * g))); }
+// הקלטה או הכתבה פעילה, או טקסט שעוד לא נשלח: לא מציירים את המסך מחדש
+const busyInput = () => !!(REC.r || MD.r || WDICT.r || MD.busy);
 const REC = { r: null };
 async function recToggle(btn, onDone, msgs) {
-  if (REC.r) { if (REC.btn && REC.btn !== btn) return; REC.r.stop(); return; }
+  if (REC.wait) return; if (REC.r) { REC.r.stop(); return; }
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast(msgs.noMic, true);
-  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast(msgs.noMic, true); }
+  let mic; REC.wait = true; try { mic = await openMic(); } catch { return toast(msgs.noMic, true); } finally { REC.wait = false; } const stream = mic.stream;
   const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find(m => MediaRecorder.isTypeSupported?.(m)) || "";
   const r = new MediaRecorder(stream, mime ? { mimeType: mime } : {}); const ch = []; REC.r = r; REC.btn = btn; const t0 = Date.now();
   btn.classList.add("rec"); btn.dataset.t = "0:00"; btn.title = msgs.stop;
-  const tick = setInterval(() => { const sec = Math.floor((Date.now() - t0) / 1000); btn.dataset.t = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); if (sec >= 120) r.stop(); }, 250);
+  const tick = setInterval(() => { const sec = Math.floor((Date.now() - t0) / 1000); btn.dataset.t = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); btn.style.setProperty("--lv", mic.level().toFixed(2)); if (sec >= 120 && r.state !== "inactive") r.stop(); }, 150);
   r.ondataavailable = e => { if (e.data.size) ch.push(e.data); };
-  r.onstop = () => { clearInterval(tick); stream.getTracks().forEach(x => x.stop()); REC.r = null; REC.btn = null; btn.classList.remove("rec"); btn.title = msgs.rec;
+  r.onstop = () => { clearInterval(tick); mic.stop(); btn.style.removeProperty("--lv"); REC.r = null; REC.btn = null; btn.classList.remove("rec"); btn.title = msgs.rec;
     const blob = new Blob(ch, { type: (r.mimeType || mime || "audio/webm").split(";")[0] }); if (Date.now() - t0 < 800 || blob.size < 500) return;
     toWav(blob).then(onDone, () => onDone(blob)); };
   r.start(250);
@@ -132,59 +180,60 @@ async function recToggle(btn, onDone, msgs) {
 // מתמלל: מקליטים, והבינה המלאכותית כותבת את הדיבור בתיבת הטקסט (אצל המנהל)
 async function dictInto(ta, blob, lang) {
   const ph = ta.placeholder; ta.disabled = true; ta.placeholder = "מתמלל…";
-  try { const r = await ai("voice", { mime: (blob.type || "audio/webm").split(";")[0], data: await toB64(blob), targets: [], src_hint: lang, lang, force_lang: lang, context: `The speaker speaks ONLY ${lang === "he" ? "Hebrew" : lang} (${lang}). Transcribe exactly what was said, word for word, in that language only, in its normal script. Never translate and never output any other language, even if a word sounds similar to another language.` });
-    const text = (r?.transcript || "").trim(); if (!text) toast("לא נקלט דיבור. כדאי לנסות שוב, קרוב יותר למיקרופון", true);
+  try { const { text } = await hear(blob, lang);
+    if (!text) toast("לא נקלט דיבור. כדאי לנסות שוב, קרוב יותר למיקרופון", true);
     else ta.value = (ta.value.trim() ? ta.value.trim() + " " : "") + text;
   } catch { toast("התמלול לא הצליח כרגע. כדאי לנסות שוב", true); }
   ta.disabled = false; ta.placeholder = ph; ta.dispatchEvent(new Event("input")); ta.focus();
 }
 // מתמלל אצל המנהל: הדיבור נכתב בתיבה תוך כדי דיבור, נעול על עברית בלבד. אם המכשיר לא תומך, מקליטים ומתמללים בשרת
-const MD = { r: null };
+const MD = { r: null }, WDICT = { r: null };
+const isPhone = () => /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+const srBlocked = () => Date.now() - (+ls.get("wt_dict_at", 0) || 0) < 864e5;
+// בטלפון אותו משפט חוזר כמה פעמים, כל פעם ארוך יותר — שומרים רק את הגרסה האחרונה
+function mergeSpeech(results) { const norm = x => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), out = [];
+  for (const x of results) { const s = (x[0]?.transcript || "").trim(); if (!s) continue; const p = out[out.length - 1], a = norm(s), b = p && norm(p);
+    if (p && (a === b || a.startsWith(b + " ") || (isPhone() && a.startsWith(b)))) out[out.length - 1] = s; else if (p && isPhone() && (b.startsWith(a + " ") || b.endsWith(" " + a))) continue; else out.push(s); } return out.join(" "); }
+// זיהוי דיבור רציף: הפסקה בדיבור לא מוחקת את מה שכבר נאמר
+function speechWriter(box, btn, ta, lang, { onEnd, onFail, onDenied }) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, phone = isPhone(), r = new SR(); r.lang = lang; r.continuous = !phone; r.interimResults = true; const base = ta.value.trim() ? ta.value.trim() + " " : ""; let kept = "", live = "", got = false, empty = 0, over = false;
+  const all = () => [kept, live].filter(Boolean).join(" "), end = f => { if (over) return; over = true; if (box.r === r) box.r = null; btn.classList.remove("rec"); f?.(base, all()); };
+  r.onresult = e => { if (over) return; const s = mergeSpeech([...e.results]); if (!s) return; got = true; empty = 0; live = s; ta.value = base + all(); ta.dispatchEvent(new Event("input")); };
+  r.onerror = e => { if (over || e.error === "no-speech" || e.error === "aborted") return; if (e.error === "not-allowed") { end(onDenied); return; } if (!got) end(onFail && (() => onFail(e.error))); };
+  r.onend = () => { if (over) return; if (live) { kept = all(); live = ""; } else empty++; if (box.r === r) { if (!got && empty >= 2 && onFail) return end(() => onFail("silent")); setTimeout(() => { if (box.r !== r) return end(onEnd); try { r.start(); } catch { end(onEnd); } }, phone ? 60 : 0); return; } end(onEnd); };
+  r.start(); box.r = r; btn.classList.add("rec"); btn.dataset.t = "";
+}
 function mgrDict(btn, ta) {
   if (MD.r) { const r = MD.r; MD.r = null; try { r.stop(); } catch {} return; }
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const server = () => recToggle(btn, blob => dictInto(ta, blob, "he"), { noMic: "המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", rec: "מתמלל", stop: "עצירה ותמלול" });
-  if (REC.r) return server();
-  if (!SR || ls.get("wt_dict_srv")) return server();
-  const r = new SR(); r.lang = "he-IL"; r.continuous = true; r.interimResults = true; const base = ta.value.trim() ? ta.value.trim() + " " : ""; let got = false, live = "", rec = null;
-  // במקביל מקליטים, ובסוף מתמללים בשרת לגרסה מדויקת יותר
-  navigator.mediaDevices?.getUserMedia({ audio: true }).then(stream => { if (MD.r !== r) return stream.getTracks().forEach(x => x.stop());
-    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find(m => window.MediaRecorder?.isTypeSupported?.(m)) || "";
-    const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : {}); const ch = []; mr.ondataavailable = e => e.data.size && ch.push(e.data); mr.start(250); rec = { mr, stream, ch, t0: Date.now(), mime }; }).catch(() => {});
-  r.onresult = e => { let s = ""; for (const x of e.results) s += x[0].transcript; got = true; live = s; ta.value = base + s; ta.dispatchEvent(new Event("input")); };
-  r.onerror = e => { if (e.error === "no-speech" || e.error === "aborted") return;
-    if (!got && ["network", "service-not-allowed", "language-not-supported"].includes(e.error)) { ls.set("wt_dict_srv", 1); MD.r = null; btn.classList.remove("rec"); if (rec) { rec.mr.stop(); rec.stream.getTracks().forEach(x => x.stop()); rec = null; } server(); return; }
-    if (e.error === "not-allowed") toast("המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", true); };
-  r.onend = async () => { if (MD.r === r) { try { r.start(); return; } catch {} } MD.r = null; btn.classList.remove("rec");
-    if (rec) { await new Promise(res => { rec.mr.onstop = res; rec.mr.stop(); }); rec.stream.getTracks().forEach(x => x.stop());
-      if (Date.now() - rec.t0 > 900) { const blob = new Blob(rec.ch, { type: (rec.mr.mimeType || rec.mime || "audio/webm").split(";")[0] }); btn.disabled = true; ta.readOnly = true; ta.classList.add("refining");
-        try { const wav = await toWav(blob).catch(() => blob); const x = await ai("voice", { mime: (wav.type || "audio/webm").split(";")[0], data: await toB64(wav), targets: [], src_hint: "he", lang: "he", force_lang: "he", context: "The speaker speaks ONLY Hebrew (he). Transcribe exactly what was said, word for word, in Hebrew only, in Hebrew script. Never translate and never output any other language, even if a word sounds similar to another language." });
-          const text = (x?.transcript || "").trim(); if (text && ta.value.trim() === (base + live).trim()) { ta.value = base + text; ta.dispatchEvent(new Event("input")); } } catch {}
-        btn.disabled = false; ta.readOnly = false; ta.classList.remove("refining"); } }
-    ta.focus(); };
-  try { r.start(); MD.r = r; btn.classList.add("rec"); btn.dataset.t = ""; toast("מדברים עכשיו. לחיצה נוספת עוצרת"); } catch { server(); }
+  if (MD.busy) return; const noMic = "המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const server = () => recToggle(btn, blob => dictInto(ta, blob, "he"), { noMic, rec: "מתמלל", stop: "עצירה ותמלול" });
+  if (REC.r || !SR || srBlocked()) return server(); let rec = null, dead = false;
+  const drop = () => { dead = true; if (rec) { try { rec.mr.stop(); } catch {} rec.mic.stop(); rec = null; } };
+  try { speechWriter(MD, btn, ta, "he-IL", { onDenied: () => { drop(); toast(noMic, true); },
+    onFail: why => { drop(); if (why !== "silent") ls.set("wt_dict_at", Date.now()); else toast("עובר להקלטה. מדברים, ולחיצה נוספת עוצרת וכותבת"); setTimeout(server, 250); },
+    onEnd: async (base, live) => { if (!rec) { dead = true; ta.focus(); return; } const R = rec; rec = null; MD.busy = true; await new Promise(res => { R.mr.onstop = res; try { R.mr.stop(); } catch { res(); } }); R.mic.stop();
+      if (Date.now() - R.t0 > 900) { btn.disabled = true; ta.readOnly = true; ta.classList.add("refining"); try { const { text } = await hear(new Blob(R.ch, { type: (R.mr.mimeType || "audio/webm").split(";")[0] }), "he"); if (text && ta.value.trim() === (base + live).trim()) { ta.value = base + text; ta.dispatchEvent(new Event("input")); } } catch {} btn.disabled = false; ta.readOnly = false; ta.classList.remove("refining"); }
+      MD.busy = false; ta.focus(); } }); } catch { MD.r = null; btn.classList.remove("rec"); return server(); }
+  toast("מדברים עכשיו. לחיצה נוספת עוצרת");
+  // במחשב מקליטים במקביל כדי לדייק בסוף. בטלפון רק אחד יכול להשתמש במיקרופון
+  if (!isPhone()) openMic().then(mic => { if (dead || !MD.r) return mic.stop(); const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find(m => window.MediaRecorder?.isTypeSupported?.(m)) || "", mr = new MediaRecorder(mic.stream, mime ? { mimeType: mime } : {}), ch = []; mr.ondataavailable = e => e.data.size && ch.push(e.data); mr.start(250); rec = { mr, mic, ch, t0: Date.now() }; }).catch(() => {});
 }
 // מתמלל אצל העובד: זיהוי הדיבור של הטלפון עצמו, בשפה של העובד
-const WDICT = { r: null };
 function workerDict(btn, ta) {
   if (WDICT.r) { const r0 = WDICT.r; WDICT.r = null; try { r0.stop(); } catch {} return; }
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return toast(t("dictNo"), true);
-  const r = new SR(); WDICT.r = r; r.lang = wLang; r.interimResults = true; r.continuous = true; const base = ta.value.trim() ? ta.value.trim() + " " : "";
-  btn.classList.add("rec"); btn.dataset.t = ""; toast(t("speakNow"));
-  r.onresult = e => { let s = ""; for (const x of e.results) s += x[0].transcript; ta.value = base + s; ta.dispatchEvent(new Event("input")); };
-  r.onerror = e => { if (e.error === "not-allowed" || e.error === "service-not-allowed") toast(t("noMic"), true); };
-  r.onend = () => { if (WDICT.r === r) { try { r.start(); return; } catch {} } WDICT.r = null; btn.classList.remove("rec"); ta.focus(); };
-  try { r.start(); } catch { WDICT.r = null; btn.classList.remove("rec"); toast(t("dictNo"), true); }
+  if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) return toast(t("dictNo"), true);
+  try { speechWriter(WDICT, btn, ta, wLang, { onEnd: () => ta.focus(), onFail: () => toast(t("dictNo"), true), onDenied: () => toast(t("noMic"), true) }); toast(t("speakNow")); } catch { WDICT.r = null; btn.classList.remove("rec"); toast(t("dictNo"), true); }
 }
 // הקראה בקול בשפת העובד (קול של הטלפון); לחיצה שנייה עוצרת
 function say(text, lang) {
   if (!("speechSynthesis" in window) || !text) return toast(t("noVoice"), true);
   if (speechSynthesis.speaking) { speechSynthesis.cancel(); return; }
-  const u = new SpeechSynthesisUtterance(text); u.lang = lang; const v = speechSynthesis.getVoices().find(x => x.lang.toLowerCase().startsWith(lang)); if (v) u.voice = v;
+  const u = new SpeechSynthesisUtterance(text); u.lang = lang; const v = speechSynthesis.getVoices().find(x => { const l = x.lang.toLowerCase(); return l.startsWith(lang) || (lang === "he" && l.startsWith("iw")); }); if (v) u.voice = v;
   else if (speechSynthesis.getVoices().length) toast(t("noVoice"), true);
   speechSynthesis.speak(u);
 }
-const mediaHtml = m => `${m?.img ? `<a class="mimg" href="${esc(m.img)}" target="_blank" rel="noopener"><img src="${esc(m.img)}" loading="lazy" alt=""></a>` : ""}${m?.audio ? `<audio class="maud" controls preload="none" src="${esc(m.audio)}"></audio>` : ""}`;
+const safeUrl = u => /^https?:/i.test(String(u || "").trim()) ? String(u).trim() : "", geo = m => `${+m.lat || 0},${+m.lng || 0}`;
+const mediaHtml = m => `${m?.img ? `<a class="mimg" href="${esc(safeUrl(m.img))}" target="_blank" rel="noopener"><img src="${esc(safeUrl(m.img))}" loading="lazy" alt=""></a>` : ""}${m?.audio ? `<audio class="maud" controls preload="none" src="${esc(safeUrl(m.audio))}"></audio>` : ""}`;
 // עורך תמונה: צילום או בחירה, סימון בעט אדום או בעיגול, ושליחה
 function photoSheet(L, onSend) {
   sheet(esc(L.title), `<input type="file" id="pf" accept="image/*" hidden>
@@ -209,7 +258,7 @@ function photoSheet(L, onSend) {
     cv.onpointerup = cv.onpointercancel = () => { if (cur) { shapes.push(cur); cur = null; draw(); } };
     $$("#ptl button", o).forEach(b => b.onclick = () => { if (b.dataset.m === "undo") { shapes.pop(); draw(); return; } mode = b.dataset.m; $$("#ptl button", o).forEach(x => x.classList.toggle("on", x === b)); });
     $("#psd", o).onclick = () => { if (!img) return; $("#psd", o).disabled = true; $("#psd", o).innerHTML = `<span class="sp"></span>`;
-      cv.toBlob(async blob => { try { await onSend(blob, $("#pcap", o).value.trim()); close(); } catch (e) { toast(e.message, true); $("#psd", o).disabled = false; $("#psd", o).innerHTML = `${I("send")} ${esc(L.send)}`; } }, "image/jpeg", 0.85); };
+      cv.toBlob(async blob => { try { await onSend(blob, $("#pcap", o).value.trim()); close(); } catch (e) { toast(errHe(e), true); $("#psd", o).disabled = false; $("#psd", o).innerHTML = `${I("send")} ${esc(L.send)}`; } }, "image/jpeg", 0.85); };
   });
 }
 const u8key = k => { k = k.replace(/-/g, "+").replace(/_/g, "/"); while (k.length % 4) k += "="; return Uint8Array.from(atob(k), c => c.charCodeAt(0)); };
@@ -244,6 +293,7 @@ const W = {
   dict: "Dictate: speak and the text is written for you", dictNo: "Dictation is not supported on this phone", speakNow: "Speak now…",
   rec: "Record a voice message", stopRec: "Stop and send", noMic: "The microphone is not available", voiceMsg: "Voice message", sending: "Sending…",
   photo: "Send a photo", pickPhoto: "Take or choose a photo", again: "Choose another photo", pen: "Draw", circle: "Circle", undo: "Undo", caption: "Add a few words (optional)",
+  failed: "Something went wrong. Please try again.",
   notifOn: "Turn on notifications", notifOk: "Notifications are on", notifNo: "Notifications were not allowed", safety: "Safety training", mustRead: "Please read and confirm",
 };
 const WV = Object.keys(W).length + ":" + JSON.stringify(W).length;
@@ -368,9 +418,9 @@ function mgrSetup() {
     <button class="btn ghost wide" id="out">${I("logout")} יציאה</button></div>`);
   $$(".seg button").forEach(b => b.onclick = () => { $$(".seg button").forEach(x => x.classList.toggle("on", x === b)); $("#sNew").hidden = b.dataset.t !== "new"; $("#sJoin").hidden = b.dataset.t !== "join"; });
   $("#mk").onclick = async () => { const cn = $("#cn").value.trim(), mn = $("#mn").value.trim(); if (!cn || !mn) return toast("יש למלא שם עסק ושם", true);
-    try { const id = ok(await sb.rpc("wt_create_company", { cname: cn, mname: mn })); ls.set("wt_co", id); mgrStart(); } catch (e) { toast(e.message, true); } };
+    try { const id = ok(await sb.rpc("wt_create_company", { cname: cn, mname: mn })); ls.set("wt_co", id); mgrStart(); } catch (e) { toast(errHe(e), true); } };
   $("#jn").onclick = async () => { try { const id = ok(await sb.rpc("wt_join_manager", { code: $("#mc").value, mname: $("#mn2").value.trim() || "מנהל" })); ls.set("wt_co", id); mgrStart(); } catch (e) { toast("הקוד לא נמצא", true); } };
-  $("#out").onclick = async () => { await sb.auth.signOut(); chooser(); };
+  $("#out").onclick = async () => { await sb.auth.signOut({ scope: "local" }); chooser(); };
 }
 async function loadWorkers() {
   const [ws, sites] = await Promise.all([sb.from("wt_workers").select("*").eq("company_id", M.co.id).order("created_at").then(ok), sb.from("wt_sites").select("*").eq("company_id", M.co.id).order("created_at").then(ok).catch(() => [])]);
@@ -399,16 +449,17 @@ function subscribeMgr() {
       refreshView(); })
     .on("postgres_changes", { event: "*", schema: "public", table: "wt_attendance", filter: f }, () => refreshView())
     .on("postgres_changes", { event: "*", schema: "public", table: "wt_tasks", filter: f }, () => refreshView())
-    .subscribe();
-  setInterval(() => { if (document.visibilityState === "visible") refreshView(true); }, 60000);
+    .subscribe(s => { if (s === "SUBSCRIBED" && M.wasUp) refreshView(true); if (s === "SUBSCRIBED") M.wasUp = true; });
+  clearInterval(M.poll); M.poll = setInterval(() => { if (document.visibilityState === "visible") refreshView(true); }, 60000);
+  if (!M.vis) { M.vis = true; document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && M.co) refreshView(true); }); addEventListener("online", () => M.co && refreshView(true)); }
 }
-let refT; function refreshView(soft) { clearTimeout(refT); refT = setTimeout(() => { if ($(".ov")) return; if (M.view === "chat") openChat(M.chatW, true); else if (!soft || ["home", "att", "msgs"].includes(M.view)) mgrRender(true); }, 400); }
+let refT; function refreshView(soft) { clearTimeout(refT); refT = setTimeout(() => { if ($(".ov") || (M.view !== "chat" && (busyInput() || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")))) return; if (M.view === "chat") openChat(M.chatW, true); else if (!soft || ["home", "att", "msgs"].includes(M.view)) mgrRender(true); }, 400); }
 function beep(sos) { try { const c = new (window.AudioContext || window.webkitAudioContext)(); const o = c.createOscillator(), g = c.createGain(); o.connect(g); g.connect(c.destination);
   o.frequency.value = sos ? 880 : 660; g.gain.value = .15; o.start(); if (sos) { [0, .3, .6, .9].forEach(x => { g.gain.setValueAtTime(.2, c.currentTime + x); g.gain.setValueAtTime(0, c.currentTime + x + .2); }); o.stop(c.currentTime + 1.2); } else o.stop(c.currentTime + .15); } catch {} }
 async function sosAlert(r) {
-  beep(1); const w = wById(r.worker_id); const loc = r.meta?.lat ? `https://maps.google.com/?q=${r.meta.lat},${r.meta.lng}` : "";
+  beep(1); const w = wById(r.worker_id); const loc = r.meta?.lat ? `https://maps.google.com/?q=${geo(r.meta)}` : "";
   const d = document.createElement("div"); d.className = "sosbar";
-  d.innerHTML = `${I("alert")}<b>קריאת חירום: ${esc(r.author_name)}</b><span>${fmtT(r.created_at)}</span>${loc ? `<a href="${loc}" target="_blank">${I("pin")} מיקום</a>` : ""}${w?.phone ? `<a href="tel:${esc(w.phone)}">${I("phone")} חיוג</a>` : ""}<button class="btn sm">סגירה</button>`;
+  d.innerHTML = `${I("alert")}<b>קריאת חירום: ${esc(r.author_name)}</b><span>${fmtT(r.created_at)}</span>${loc ? `<a href="${loc}" target="_blank" rel="noopener">${I("pin")} מיקום</a>` : ""}${w?.phone ? `<a href="tel:${esc(w.phone)}">${I("phone")} חיוג</a>` : ""}<button class="btn sm">סגירה</button>`;
   d.querySelector("button").onclick = () => d.remove(); document.body.prepend(d);
   try { if (Notification.permission === "granted") new Notification("קריאת חירום", { body: r.author_name, icon: "icon-192.png" }); } catch {}
 }
@@ -451,7 +502,7 @@ async function mgrRender(keep) {
   bindShell();
   if ($("#sitef")) $("#sitef").onchange = async e => { M.site = e.target.value; ls.set("wt_site_" + M.co.id, M.site); await loadWorkers(); mgrRender(); };
   const v = $("#mv");
-  try { await VIEWS[view](v); } catch (e) { v.innerHTML = `<div class="empty">${I("alert")}<p>שגיאה: ${esc(e.message)}</p></div>`; }
+  try { await VIEWS[view](v); } catch (e) { v.innerHTML = `<div class="empty">${I("alert")}<p>${esc(errHe(e))}</p><button class="btn" id="again">ניסיון נוסף</button></div>`; $("#again", v).onclick = () => mgrRender(); }
   v.scrollTop = y;
 }
 const VIEWS = {};
@@ -511,7 +562,7 @@ function addWorkerSheet() {
     $("#sv", o).onclick = async () => { const name = $("#wn", o).value.trim(); if (!name) return toast("יש להזין שם", true); $("#sv", o).disabled = true;
       try { const w = ok(await sb.from("wt_workers").insert({ company_id: M.co.id, name, lang: $("#wl", o).value, phone: $("#wp", o).value.trim() || null, job: $("#wj", o).value.trim() || null, site_id: $("#ws", o)?.value || null }).select().single());
         await loadWorkers(); close(); inviteSheet(w); ensureUi(w.lang); }
-      catch (e) { if (/plan_limit/.test(e.message)) { close(); upgradeSheet(true); } else { toast(e.message, true); $("#sv", o).disabled = false; } } };
+      catch (e) { if (/plan_limit/.test(e.message)) { close(); upgradeSheet(true); } else { toast(errHe(e), true); $("#sv", o).disabled = false; } } };
   });
 }
 function inviteSheet(w) {
@@ -533,7 +584,7 @@ function workerSheet(w) {
     <div class="sfoot"><button class="btn pri" id="sv">שמירה</button><button class="btn" id="ch">${I("msg")} שיחה</button><button class="btn" id="inv">${I("link")} הזמנה</button>${w.phone ? `<a class="btn" href="tel:${esc(w.phone)}">${I("phone")}</a>` : ""}</div>`, (o, close) => {
     $("#ch", o).onclick = () => { close(); openChat(w.id); }; $("#inv", o).onclick = () => { close(); inviteSheet(w); };
     $("#sv", o).onclick = async () => { try { const lang = $("#wl", o).value; ok(await sb.from("wt_workers").update({ name: $("#wn", o).value.trim() || w.name, lang, phone: $("#wp", o).value.trim() || null, job: $("#wj", o).value.trim() || null, active: $("#wa", o).checked, ...($("#ws", o) ? { site_id: $("#ws", o).value || null } : {}) }).eq("id", w.id));
-      await loadWorkers(); close(); toast("השינויים נשמרו"); mgrRender(true); ensureUi(lang); } catch (e) { toast(e.message, true); } };
+      await loadWorkers(); close(); toast("השינויים נשמרו"); mgrRender(true); ensureUi(lang); } catch (e) { toast(errHe(e), true); } };
   });
 }
 
@@ -573,17 +624,17 @@ function bcastSheet() {
       const onlySite = M.site && $("#bsc .on", o)?.dataset.s === "site";
       if (onlySite) { const ws = M.workers.filter(w => w.active); const tr = await trTo(text, [...new Set(ws.map(w => w.lang))]);
         try { const rows = ok(await sb.from("wt_posts").insert(ws.map(w => ({ company_id: M.co.id, worker_id: w.id, kind: "msg", text, src_lang: "he", translations: tr[w.lang] ? { [w.lang]: tr[w.lang] } : {}, meta: { bcast: M.site }, author: M.me.id, author_name: M.myName }))).select("id"));
-          rows.forEach(x => ping("post", x.id)); close(); toast(`ההודעה נשלחה ל־${ws.length} עובדים באתר`); mgrRender(); } catch (e) { toast(e.message, true); $("#sd", o).disabled = false; }
+          rows.forEach(x => ping("post", x.id)); close(); toast(`ההודעה נשלחה ל־${ws.length} עובדים באתר`); mgrRender(); } catch (e) { toast(errHe(e), true); $("#sd", o).disabled = false; }
         return; }
       const tr = await trTo(text, langs);
       try { const r = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, kind: "announce", text, src_lang: "he", translations: tr, author: M.me.id, author_name: M.myName }).select("id").single()); ping("post", r.id); close(); toast("ההודעה נשלחה לכל העובדים"); M.view = "msgs"; mgrRender(); }
-      catch (e) { toast(e.message, true); $("#sd", o).disabled = false; } };
+      catch (e) { toast(errHe(e), true); $("#sd", o).disabled = false; } };
   });
 }
 async function openChat(wid, keep) {
   const w = wById(wid); if (!w) return; M.view = "chat"; M.chatW = wid;
   const seen = ls.get("wt_seen_" + M.co.id, {}); seen[wid] = new Date().toISOString(); ls.set("wt_seen_" + M.co.id, seen);
-  if (!keep || !$("#chatv")) {
+  if (!keep || !$("#chatv")) { if (MD.r) { const r = MD.r; MD.r = null; try { r.stop(); } catch {} }
     app().innerHTML = shell(`<div class="chatwrap"><div class="chat" id="chatv"></div>
       <form class="composer" id="cf"><button type="button" class="btn icon ghost" id="cph" title="שליחת תמונה עם סימון">${I("camera")}</button><textarea id="ct" rows="1" placeholder="כתוב בעברית. ${esc(w.name)} יקבל ב${esc(langName(w.lang || "en"))}"></textarea><button type="button" class="btn icon mic dict" id="cdict" title="מתמלל: מדברים והטקסט נכתב בתיבה">${I("dict")}</button><button type="button" class="btn icon mic" id="cmic" title="הקלטת הודעה קולית">${I("mic")}</button><button class="btn pri icon" id="cs" title="שליחה">${I("send")}</button></form></div>`,
       `<div class="ttl chatt"><button class="btn icon ghost" id="bk" title="חזרה">${I("back")}</button>${avatar(w)}<div><h1>${esc(w.name)}</h1><small>כותב וקורא ב${esc(langName(w.lang || "en"))}</small></div></div>`,
@@ -594,40 +645,44 @@ async function openChat(wid, keep) {
     ta.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer:coarse)").matches) { e.preventDefault(); $("#cf").requestSubmit(); } };
     $("#cf").onsubmit = async e => { e.preventDefault(); const text = ta.value.trim(); if (!text) return; ta.value = ""; ta.style.height = "auto"; $("#cs").disabled = true;
       const tr = await trTo(text, [w.lang]);
-      try { const r = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, worker_id: wid, kind: "msg", text, src_lang: "he", translations: tr, author: M.me.id, author_name: M.myName }).select("id").single()); ping("post", r.id); } catch (er) { toast(er.message, true); ta.value = text; }
-      $("#cs").disabled = false; openChat(wid, true); };
+      try { const r = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, worker_id: wid, kind: "msg", text, src_lang: "he", translations: tr, author: M.me.id, author_name: M.myName }).select("id").single()); ping("post", r.id); } catch (er) { toast(errHe(er), true); if (!ta.value.trim()) { ta.value = text; ta.dispatchEvent(new Event("input")); } }
+      if ($("#cs")) $("#cs").disabled = false; if (M.chatW === wid && M.view === "chat") openChat(wid, true); };
     $("#cdict").onclick = () => mgrDict($("#cdict"), $("#ct"));
     $("#cmic").onclick = () => recToggle($("#cmic"), blob => mgrVoice(wid, blob), { noMic: "המיקרופון אינו זמין. יש לאשר גישה למיקרופון בדפדפן.", rec: "הקלטת הודעה קולית", stop: "עצירה ושליחה" });
     $("#cph").onclick = () => photoSheet({ title: "שליחת תמונה", pick: "צילום או בחירת תמונה", again: "בחירת תמונה אחרת", pen: "סימון", circle: "עיגול", undo: "ביטול", cap: `כמה מילים בעברית (לא חובה). ${w.name} יקבל ב${langName(w.lang || "en")}`, send: "תרגום ושליחה" },
       async (blob, cap) => { const [url, tr] = await Promise.all([upMedia(blob), cap ? trTo(cap, [w.lang]) : {}]);
-        const r = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, worker_id: wid, kind: "msg", text: cap, src_lang: "he", translations: tr, meta: { img: url }, author: M.me.id, author_name: M.myName }).select("id").single()); ping("post", r.id); openChat(wid, true); });
+        const r = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, worker_id: wid, kind: "msg", text: cap, src_lang: "he", translations: tr, meta: { img: url }, author: M.me.id, author_name: M.myName }).select("id").single()); ping("post", r.id); if (M.chatW === wid && M.view === "chat") openChat(wid, true); });
   }
+  const here = () => M.view === "chat" && M.chatW === wid && !!$("#chatv");
   const posts = ok(await sb.from("wt_posts").select("*").eq("company_id", M.co.id).eq("worker_id", wid).order("created_at", { ascending: false }).limit(150)).reverse();
   const reads = posts.length ? ok(await sb.from("wt_reads").select("post_id").eq("worker_id", wid).in("post_id", posts.filter(p => !p.from_worker).map(p => p.id).slice(-100))) : [];
-  const rs = new Set(reads.map(r => r.post_id));
+  if (!here()) return; const rs = new Set(reads.map(r => r.post_id)), sig = wid + JSON.stringify([posts, [...rs]]);
   // הודעות של העובד שעוד לא תורגמו לעברית — מתרגמים עכשיו ושומרים
   const need = posts.filter(p => p.from_worker && !p.translations?.he && p.text && (p.src_lang || "") !== "he");
   const needV = posts.filter(p => p.from_worker && p.meta?.audio && !p.text);
-  const v = $("#chatv");
+  const v = $("#chatv"); if (v._sig === sig) return; const stick = !v._sig || v.scrollHeight - v.scrollTop - v.clientHeight < 120, y0 = v.scrollTop; v._sig = sig;
   v.innerHTML = posts.map(p => { const mine = !p.from_worker; const he = mine ? p.text : (p.translations?.he || p.text);
-    return `<div class="msg ${mine ? "out" : "in"} ${p.kind === "sos" ? "sos" : ""}" data-p="${p.id}"><div class="bub">${p.kind === "sos" ? `<b class="sost">${I("alert")} קריאת חירום</b>` : ""}${mediaHtml(p.meta)}<span class="tx">${esc(he) || (p.meta?.audio && !mine ? `<i class="muted">מתמלל…</i>` : "")}</span>
+    return `<div class="msg ${mine ? "out" : "in"} ${p.kind === "sos" ? "sos" : ""}" data-p="${p.id}"><div class="bub">${p.kind === "sos" ? `<b class="sost">${I("alert")} קריאת חירום</b>` : ""}${mediaHtml(p.meta)}<span class="tx">${esc(he) || (p.meta?.audio && !mine ? `<i class="muted">${M.noTx?.has(p.id) ? "לא נקלט דיבור ברור. אפשר להאזין להקלטה" : "מתמלל…"}</i>` : "")}</span>
       ${!mine && p.translations?.he ? `<details><summary>מקור · ${esc(langName(p.src_lang || w.lang))}</summary><span dir="auto">${esc(p.text)}</span></details>` : ""}
-      ${p.meta?.nu ? `<div class="nu">${I("alert")}<div><b>${esc(w.name)} לא הבין את ההודעה</b><small>${esc((posts.find(x => x.id === p.meta.nu)?.text || "").slice(0, 140))}</small><button type="button" class="btn sm pri" data-simp="${p.meta.nu}">ניסוח פשוט יותר</button></div></div>` : ""}
+      ${p.meta?.nu ? `<div class="nu">${I("alert")}<div><b>${esc(w.name)} לא הבין את ההודעה</b><small>${esc((posts.find(x => x.id === p.meta.nu)?.text || "").slice(0, 140))}</small><button type="button" class="btn sm pri" data-simp="${esc(p.meta.nu)}">ניסוח פשוט יותר</button></div></div>` : ""}
       ${mine && p.translations?.[w.lang] ? `<details><summary>התרגום שנשלח</summary><span dir="auto">${esc(p.translations[w.lang])}</span><button type="button" class="lnkbtn" data-fix="${p.id}">התרגום לא נכון? תיקון</button></details>` : ""}
-      ${p.meta?.lat ? `<a class="loc" href="https://maps.google.com/?q=${p.meta.lat},${p.meta.lng}" target="_blank">${I("pin")} הצגת מיקום</a>` : ""}
+      ${p.meta?.lat ? `<a class="loc" href="https://maps.google.com/?q=${geo(p.meta)}" target="_blank" rel="noopener">${I("pin")} הצגת מיקום</a>` : ""}
       <small>${fmtD(p.created_at)} ${fmtT(p.created_at)}${mine ? (rs.has(p.id) ? `<span class="rd">${I("checks")}</span>` : `<span class="sn">${I("check")}</span>`) : ""}</small></div></div>`; }).join("") || empty("msg", `אין הודעות עדיין. כתוב בעברית, ו${esc(w.name)} יקבל בשפה שלו.`);
-  v.scrollTop = v.scrollHeight;
+  v.scrollTop = stick ? v.scrollHeight : y0;
   v.onclick = e => { const sb2 = e.target.closest("[data-simp]"); if (sb2) return simplerFor(w, posts.find(x => x.id === sb2.dataset.simp), sb2);
     const fx = e.target.closest("[data-fix]"); if (fx) return fixTrSheet(w, posts.find(x => x.id === fx.dataset.fix)); };
-  for (const p of need) { try { const r = await ai("translate", { text: p.text, targets: ["he"], src_hint: w.lang }); const he = r?.translations?.he; if (!he) continue;
+  const work = M.work ||= new Set(); M.noTx ||= new Set();
+  for (const p of need) { if (work.has(p.id)) continue; work.add(p.id); try { const r = await aiTr({ text: p.text, targets: ["he"], src_hint: w.lang, glossary: gloss() }); const he = r?.translations?.he; if (!he) continue;
       const tr = { ...(p.translations || {}), he }; await sb.from("wt_posts").update({ translations: tr, src_lang: r.src_lang || p.src_lang }).eq("id", p.id);
-      const b = v.querySelector(`[data-p="${p.id}"] .bub`); if (b) b.querySelector(".tx").textContent = he; } catch {} }
-  for (const p of needV) { try { const blob = await (await fetch(p.meta.audio)).blob(); const r = await ai("voice", { mime: (blob.type || "audio/webm").split(";")[0], data: await toB64(blob), targets: ["he"], src_hint: w.lang });
-      if (!r?.transcript) continue; const he = r.translations?.he || ""; await sb.from("wt_posts").update({ text: r.transcript, src_lang: r.src_lang || w.lang, translations: { ...(p.translations || {}), ...(he ? { he } : {}) } }).eq("id", p.id);
-      const b = v.querySelector(`[data-p="${p.id}"] .bub .tx`); if (b) b.textContent = he || r.transcript; } catch {} }
+      const b = here() && v.querySelector(`[data-p="${p.id}"] .bub`); if (b) b.querySelector(".tx").textContent = he; } catch {} finally { work.delete(p.id); } }
+  for (const p of needV) { if (work.has(p.id) || M.noTx.has(p.id)) continue; work.add(p.id); const box = () => here() && v.querySelector(`[data-p="${p.id}"] .bub .tx`);
+    try { const blob = await (await fetch(p.meta.audio)).blob(), r = await hear(blob, p.src_lang && p.src_lang !== "he" ? p.src_lang : w.lang || "en", ["he"]);
+      if (!r.text) { M.noTx.add(p.id); const b = box(); if (b) b.innerHTML = `<i class="muted">לא נקלט דיבור ברור. אפשר להאזין להקלטה</i>`; continue; }
+      const he = r.tr.he || ""; await sb.from("wt_posts").update({ text: r.text, src_lang: p.src_lang || w.lang, translations: { ...(p.translations || {}), ...(he ? { he } : {}) } }).eq("id", p.id); const b = box(); if (b) b.textContent = he || r.text;
+    } catch { const b = box(); if (b) b.innerHTML = `<i class="muted">התמלול לא הצליח כרגע. אפשר להאזין להקלטה</i>`; } finally { work.delete(p.id); } }
 }
 // סיכום שבועי: מה לא קרה בשבעת הימים האחרונים. נפתח לבד פעם בשבוע (בתחילת השבוע), ובכפתור "סיכום שבועי"
-const weekKey = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - d.getDay()); return d.toISOString().slice(0, 10); };
+const weekKey = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - d.getDay()); return dayOf(d); };
 async function weeklySheet() {
   const since = new Date(Date.now() - 7 * 864e5).toISOString(); const act = M.workers.filter(w => w.active && w.joined_at);
   if (!act.length) return toast("עוד אין עובדים שהצטרפו");
@@ -641,7 +696,7 @@ async function weeklySheet() {
     const pids = posts.map(p => p.id); let reads = [];
     for (let i = 0; i < pids.length; i += 200) reads = reads.concat(ok(await sb.from("wt_reads").select("post_id,worker_id").in("post_id", pids.slice(i, i + 200))));
     const rd = new Set(reads.map(r => r.post_id + ":" + r.worker_id));
-    const rows = act.map(w => { const days = new Set(att.filter(a => a.worker_id === w.id && a.kind === "in").map(a => a.at.slice(0, 10))).size;
+    const rows = act.map(w => { const days = new Set(att.filter(a => a.worker_id === w.id && a.kind === "in").map(a => dayOf(a.at))).size;
       const mine = posts.filter(p => p.worker_id === w.id); const unread = mine.filter(p => !rd.has(p.id + ":" + w.id)).length;
       const uns = docs.filter(d => d.need_sign && (!d.worker_id || d.worker_id === w.id) && !signs.some(s => s.doc_id === d.id && s.worker_id === w.id));
       return { w, days, unread, sent: mine.length, uns }; });
@@ -683,11 +738,11 @@ function fixTrSheet(w, p) {
 }
 async function mgrVoice(wid, blob) {
   const w = wById(wid); toast("מעבד את ההקלטה…");
-  try { const [url, r] = await Promise.all([upMedia(blob), toB64(blob).then(data => ai("voice", { mime: (blob.type || "audio/webm").split(";")[0], data, targets: [w.lang || "en"], src_hint: "he" })).catch(() => null)]);
-    const tr = {}; if (r?.translations?.[w.lang]) tr[w.lang] = r.translations[w.lang];
-    const row = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, worker_id: wid, kind: "msg", text: r?.transcript || "", src_lang: "he", translations: tr, meta: { audio: url }, author: M.me.id, author_name: M.myName }).select("id").single());
+  try { const [url, r] = await Promise.all([upMedia(blob), hear(blob, "he", [w.lang || "en"]).catch(() => null)]), tr = r?.tr || {};
+    if (!r?.text) toast("ההקלטה נשלחה, אבל לא הצלחתי לכתוב אותה. העובד יכול להאזין", true);
+    const row = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, worker_id: wid, kind: "msg", text: r?.text || "", src_lang: "he", translations: tr, meta: { audio: url }, author: M.me.id, author_name: M.myName }).select("id").single());
     ping("post", row.id); if (M.chatW === wid) openChat(wid, true); }
-  catch (e) { toast(e.message, true); }
+  catch (e) { toast(errHe(e), true); }
 }
 
 /* ---------- משימות ---------- */
@@ -714,7 +769,7 @@ function taskSheet(day = today()) {
       const wid = $("#tw", o).value || null; const langs = wid ? [wById(wid).lang] : actLangs(); $("#sv", o).disabled = true; $("#sv", o).innerHTML = `<span class="sp"></span> מתרגם…`;
       try { const rows = []; for (const title of lines) rows.push({ company_id: M.co.id, worker_id: wid, title, src_lang: "he", translations: await trTo(title, langs), due: $("#td", o).value });
         const ins = ok(await sb.from("wt_tasks").insert(rows).select("id")); ins.forEach(x => ping("task", x.id)); close(); toast("המשימות נשלחו"); M.view = "tasks"; M.taskDay = $("#td", o).value; mgrRender(); }
-      catch (e) { toast(e.message, true); $("#sv", o).disabled = false; } };
+      catch (e) { toast(errHe(e), true); $("#sv", o).disabled = false; } };
   });
 }
 
@@ -750,7 +805,7 @@ function docSheet(kind0) {
       const wid = $("#dw", o).value || null; const langs = wid ? [wById(wid).lang] : actLangs(); $("#sv", o).disabled = true; $("#sv", o).innerHTML = `<span class="sp"></span> מתרגם…`;
       const tT = await trTo(title, langs), tB = body ? await trTo(body, langs) : {}; const tr = {}; langs.forEach(l => { if (tT[l]) tr[l] = { title: tT[l], body: tB[l] || "" }; });
       try { const r = ok(await sb.from("wt_docs").insert({ company_id: M.co.id, worker_id: wid, kind, title, body, src_lang: "he", translations: tr, need_sign: $("#ns", o).checked }).select("id").single()); ping("doc", r.id); close(); toast("פורסם ונשלח לעובדים"); mgrRender(); }
-      catch (e) { toast(e.message, true); $("#sv", o).disabled = false; } };
+      catch (e) { toast(errHe(e), true); $("#sv", o).disabled = false; } };
   });
 }
 function docView(d, signs) {
@@ -766,24 +821,19 @@ function docView(d, signs) {
 
 /* ---------- נוכחות ---------- */
 VIEWS.att = async v => {
-  const from = M.attFrom || new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
-  const ids = new Set(M.workers.map(w => w.id)); const rows = ok(await sb.from("wt_attendance").select("*").eq("company_id", M.co.id).gte("at", from + "T00:00:00").order("at")).filter(r => !M.site || ids.has(r.worker_id));
-  // חישוב שעות לפי זוגות כניסה/יציאה
-  const per = {}; rows.forEach(r => { const k = r.worker_id + "|" + new Date(r.at).toLocaleDateString("en-CA"); (per[k] = per[k] || []).push(r); });
-  const lines = Object.entries(per).map(([k, rs]) => { const [wid, day] = k.split("|"); let ms = 0, open = null;
-    rs.forEach(r => { if (r.kind === "in") open = r; else if (open) { ms += new Date(r.at) - new Date(open.at); open = null; } });
-    const ins = rs.filter(r => r.kind === "in"), outs = rs.filter(r => r.kind === "out");
-    return { wid, day, first: ins[0], last: outs[outs.length - 1], hours: ms / 36e5, open: !!open, loc: rs.find(r => r.lat) }; }).sort((a, b) => b.day.localeCompare(a.day));
+  const from = M.attFrom || dayOf(Date.now() - 6 * 864e5);
+  const ids = new Set(M.workers.map(w => w.id)); const rows = ok(await sb.from("wt_attendance").select("*").eq("company_id", M.co.id).gte("at", new Date(dayStart(from) - MAX_SHIFT).toISOString()).order("at")).filter(r => !M.site || ids.has(r.worker_id));
+  const lines = shifts(rows).filter(l => l.day >= from && (l.first || l.last)).sort((a, b) => b.day.localeCompare(a.day));
   const total = lines.reduce((a, l) => a + l.hours, 0);
   v.innerHTML = `<div class="kpis three">${kpi("clock", total.toFixed(1), "סך שעות בטווח", "teal")}${kpi("calendar", new Set(lines.map(l => l.day)).size, "ימי עבודה")}${kpi("users", new Set(lines.map(l => l.wid)).size, "עובדים שהחתימו")}</div>
     <section class="panel"><div class="ph"><h2>דוח נוכחות</h2><div class="acts"><label class="inl">מתאריך<input type="date" id="af" value="${from}"></label><button class="btn sm" id="csv">${I("download")} ייצוא לאקסל</button><button class="btn sm pri" id="mrep">${I("report")} דוח חודשי</button></div></div>
     ${lines.length ? `<table class="grid"><thead><tr><th>תאריך</th><th>עובד</th><th>כניסה</th><th>יציאה</th><th>שעות</th><th class="hide-s">מיקום</th></tr></thead><tbody>${lines.map(l => { const w = wById(l.wid);
-      return `<tr><td>${fmtD(l.day)}</td><td><b>${w ? esc(w.name) : "—"}</b></td><td>${l.first ? fmtT(l.first.at) : "—"}</td><td>${l.open ? `<span class="pill on">בעבודה</span>` : l.last ? fmtT(l.last.at) : "—"}</td><td><b>${l.hours ? l.hours.toFixed(2) : "—"}</b></td><td class="hide-s">${l.loc ? `<a class="btn icon ghost" href="https://maps.google.com/?q=${l.loc.lat},${l.loc.lng}" target="_blank" title="מיקום ההחתמה">${I("pin")}</a>` : ""}</td></tr>`; }).join("")}</tbody></table>`
+      return `<tr><td>${fmtD(dayStart(l.day))}</td><td><b>${w ? esc(w.name) : "—"}</b></td><td>${l.first ? fmtT(l.first.at) : "—"}</td><td>${l.open ? `<span class="pill on">בעבודה</span>` : l.last ? fmtT(l.last.at) + (dayOf(l.last.at) !== l.day ? ` <small class="muted">למחרת</small>` : "") : ""}${l.miss ? ` <span class="pill wait">חסרה יציאה</span>` : l.open || l.last ? "" : "—"}</td><td><b>${l.hours ? l.hours.toFixed(2) : "—"}</b></td><td class="hide-s">${l.loc ? `<a class="btn icon ghost" href="https://maps.google.com/?q=${geo(l.loc)}" target="_blank" title="מיקום ההחתמה">${I("pin")}</a>` : ""}</td></tr>`; }).join("")}</tbody></table>`
       : empty("clock", "אין החתמות בטווח התאריכים.")}</section>
     <p class="foot">העובד מחתים כניסה ויציאה בטלפון שלו, והמיקום נשמר בכל החתמה.</p>`;
   $("#af").onchange = e => { M.attFrom = e.target.value; mgrRender(); };
   $("#mrep").onclick = monthSheet;
-  $("#csv").onclick = () => { const csv = "﻿תאריך,עובד,כניסה,יציאה,שעות\n" + lines.map(l => [l.day, wById(l.wid)?.name || "", l.first ? fmtT(l.first.at) : "", l.last ? fmtT(l.last.at) : "", l.hours.toFixed(2)].map(x => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\n");
+  $("#csv").onclick = () => { const csv = "﻿תאריך,עובד,כניסה,יציאה,שעות\n" + lines.map(l => [l.day, wById(l.wid)?.name || "", l.first ? fmtT(l.first.at) : "", l.last ? fmtT(l.last.at) : "", l.hours.toFixed(2)].map(x => csvCell(x)).join(",")).join("\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `נוכחות-${from}.csv`; a.click(); };
 };
 
@@ -815,15 +865,15 @@ VIEWS.set = async v => {
   $("#sv").onclick = async () => { ok(await sb.from("wt_companies").update({ name: $("#cn").value.trim() || M.co.name }).eq("id", M.co.id)); M.co.name = $("#cn").value.trim() || M.co.name; toast("נשמר"); mgrRender(true); };
   if ($("#sw")) $("#sw").onchange = e => { ls.set("wt_co", e.target.value); mgrStart(); };
   $("#newco").onclick = mgrSetup; $("#hp").onclick = showHelp;
-  $("#sa").onclick = async () => { const name = $("#sn").value.trim(); if (!name) return; try { ok(await sb.from("wt_sites").insert({ company_id: M.co.id, name })); await loadWorkers(); toast("האתר נוסף"); mgrRender(true); } catch (e) { toast(e.message, true); } };
+  $("#sa").onclick = async () => { const name = $("#sn").value.trim(); if (!name) return; try { ok(await sb.from("wt_sites").insert({ company_id: M.co.id, name })); await loadWorkers(); toast("האתר נוסף"); mgrRender(true); } catch (e) { toast(errHe(e), true); } };
   $$("[data-ds]").forEach(b => b.onclick = async () => { if (!confirm("למחוק את האתר? העובדים שלו יישארו בלי אתר.")) return; ok(await sb.from("wt_sites").delete().eq("id", b.dataset.ds)); await loadWorkers(); mgrRender(true); });
   $("#rsv").onclick = async () => { const rem = { clock: $("#rc").checked, clock_time: $("#rct").value || "07:30", sign: $("#rs").checked, sign_time: $("#rst").value || "12:00", days: $$("[data-dd]").filter(x => x.checked).map(x => +x.dataset.dd) };
-    try { ok(await sb.from("wt_companies").update({ rem }).eq("id", M.co.id)); M.co.rem = rem; toast("התזכורות נשמרו"); } catch (e) { toast(e.message, true); } };
+    try { ok(await sb.from("wt_companies").update({ rem }).eq("id", M.co.id)); M.co.rem = rem; toast("התזכורות נשמרו"); } catch (e) { toast(errHe(e), true); } };
   if ($("#upg")) $("#upg").onclick = () => upgradeSheet();
   $("#nt").onclick = () => mgrPush(true);
-  $("#out").onclick = async () => { await sb.auth.signOut(); location.href = APP; };
+  $("#out").onclick = async () => { await sb.auth.signOut({ scope: "local" }); location.href = APP; };
   $$("[data-gdel]", v).forEach(b => b.onclick = async () => { const g = gloss().filter((_, i) => i !== +b.dataset.gdel); const cfg = { ...(M.cfg || {}), glossary: g };
-    try { ok(await sb.from("wt_companies").update({ config: cfg }).eq("id", M.co.id)); M.cfg = cfg; M.co.config = cfg; toast("המונח נמחק"); VIEWS.set(v); } catch (e) { toast(e.message, true); } });
+    try { ok(await sb.from("wt_companies").update({ config: cfg }).eq("id", M.co.id)); M.cfg = cfg; M.co.config = cfg; toast("המונח נמחק"); VIEWS.set(v); } catch (e) { toast(errHe(e), true); } });
 };
 
 /* ---------- מנוי ---------- */
@@ -841,7 +891,7 @@ async function upgradeSheet(limitHit) {
     if ($("#us", o)) $("#us", o).onclick = async () => { $("#us", o).disabled = true;
       const v = $("input[name=tier]:checked", o)?.value; const t = tiers().find(x => String(x.max ?? "") === v) || rec;
       try { const r = ok(await sb.from("wt_upgrades").insert({ company_id: M.co.id, name: M.myName, note: $("#un", o).value.trim() || null, tier_max: t.max ?? null, price: t.price }).select("id").single()); ping("upgrade", r.id); close(); toast("הבקשה נשלחה. המנוי יופעל אחרי אישור התשלום"); }
-      catch (e) { toast(e.message, true); $("#us", o).disabled = false; } };
+      catch (e) { toast(errHe(e), true); $("#us", o).disabled = false; } };
   });
 }
 async function adminPanel(box) {
@@ -859,13 +909,13 @@ async function adminPanel(box) {
   $$("[data-act]", box).forEach(b => b.onclick = async () => { const c = cos.find(x => x.id === b.dataset.act); const until = addM(c.plan === "pro" ? c.paid_until : null, +b.dataset.m);
     const tv = b.dataset.t !== undefined ? b.dataset.t : $(`[data-ts="${c.id}"]`, box)?.value; const plan_max = tv === "" || tv == null ? null : +tv;
     try { ok(await sb.from("wt_companies").update({ plan: "pro", paid_until: until, plan_max }).eq("id", c.id)); await sb.from("wt_upgrades").update({ handled_at: new Date().toISOString() }).eq("company_id", c.id).is("handled_at", null);
-      if (c.id === M.co.id) { M.co.plan = "pro"; M.co.paid_until = until; M.co.plan_max = plan_max; } toast(`המנוי של ${c.name} פעיל עד ${new Date(until).toLocaleDateString("he-IL")}, ${plan_max == null ? "ללא הגבלת עובדים" : "עד " + plan_max + " עובדים"}`); mgrRender(true); } catch (e) { toast(e.message, true); } });
+      if (c.id === M.co.id) { M.co.plan = "pro"; M.co.paid_until = until; M.co.plan_max = plan_max; } toast(`המנוי של ${c.name} פעיל עד ${new Date(until).toLocaleDateString("he-IL")}, ${plan_max == null ? "ללא הגבלת עובדים" : "עד " + plan_max + " עובדים"}`); mgrRender(true); } catch (e) { toast(errHe(e), true); } });
   $$("[data-rej]", box).forEach(b => b.onclick = async () => { if (!confirm("לדחות את הבקשה?")) return; ok(await sb.from("wt_upgrades").update({ handled_at: new Date().toISOString() }).eq("id", b.dataset.rej)); mgrRender(true); });
   $$("[data-off]", box).forEach(b => b.onclick = async () => { if (!confirm("לבטל את המנוי ולהחזיר למסלול החינמי?")) return; ok(await sb.from("wt_companies").update({ plan: "free", paid_until: null, plan_max: null }).eq("id", b.dataset.off)); if (b.dataset.off === M.co.id) { M.co.plan = "free"; M.co.paid_until = null; M.co.plan_max = null; } mgrRender(true); });
   $("#psv", box).onclick = async () => { const rows = $$("[data-tm]", box).map(x => ({ max: x.value === "" ? null : +x.value, price: $(`[data-tp="${x.dataset.tm}"]`, box).value })).filter(t => t.price !== "").map(t => ({ max: t.max, price: +t.price }));
     if (rows.filter(t => t.max == null).length > 1) return toast("רק מדרגה אחת יכולה להיות ללא הגבלה", true);
     const val = { free_workers: +$("#pf", box).value || 0, tiers: rows, pay: $("#pw", box).value.trim() };
-    try { ok(await sb.from("wt_settings").upsert({ key: "plan", val })); M.planCfg = val; toast("ההגדרות נשמרו"); } catch (e) { toast(e.message, true); } };
+    try { ok(await sb.from("wt_settings").upsert({ key: "plan", val })); M.planCfg = val; toast("ההגדרות נשמרו"); } catch (e) { toast(errHe(e), true); } };
 }
 
 /* ---------- דוח חודשי להדפסה ---------- */
@@ -875,7 +925,7 @@ function monthSheet() {
     <div class="row2"><label>חודש<input type="month" id="mm" value="${m0}"></label><label>עובד<select id="mw"><option value="">כל העובדים</option>${M.workers.map(w => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label></div>
     <div class="sfoot"><button class="btn pri" id="mg">${I("print")} הפקת הדוח</button></div>`, (o, close) => {
     $("#mg", o).onclick = async () => { const ym = $("#mm", o).value; if (!ym) return; const wid = $("#mw", o).value; $("#mg", o).disabled = true; $("#mg", o).innerHTML = `<span class="sp"></span> מכין…`;
-      try { await monthReport(ym, wid); close(); } catch (e) { toast(e.message, true); $("#mg", o).disabled = false; } };
+      try { await monthReport(ym, wid); close(); } catch (e) { toast(errHe(e), true); $("#mg", o).disabled = false; } };
   });
 }
 async function monthReport(ym, wid) {
@@ -883,7 +933,7 @@ async function monthReport(ym, wid) {
   const wv = window.open("", "_blank"); if (!wv) throw new Error("הדפדפן חסם חלון חדש. יש לאפשר חלונות קופצים לאתר");
   wv.document.write(`<p style="font-family:Arial;padding:40px">מכין את הדוח…</p>`);
   const [att, tasks, docs, signs] = await Promise.all([
-    sb.from("wt_attendance").select("*").eq("company_id", M.co.id).gte("at", from.toISOString()).lt("at", to.toISOString()).order("at").then(ok),
+    sb.from("wt_attendance").select("*").eq("company_id", M.co.id).gte("at", new Date(from - MAX_SHIFT).toISOString()).lt("at", new Date(+to + MAX_SHIFT).toISOString()).order("at").then(ok),
     sb.from("wt_tasks").select("worker_id,title,status,done_at,due").eq("company_id", M.co.id).gte("due", from.toLocaleDateString("en-CA")).lt("due", to.toLocaleDateString("en-CA")).then(ok),
     sb.from("wt_docs").select("id,title,kind,worker_id,need_sign").eq("company_id", M.co.id).then(ok),
     sb.from("wt_signs").select("doc_id,worker_id,signed_at").then(ok)]);
@@ -891,16 +941,13 @@ async function monthReport(ym, wid) {
   const monthName = from.toLocaleDateString("he-IL", { month: "long", year: "numeric" });
   const h = x => esc(x);
   const pages = ws.map(w => {
-    const rs = att.filter(a => a.worker_id === w.id); const per = {};
-    rs.forEach(r => { const k = new Date(r.at).toLocaleDateString("en-CA"); (per[k] = per[k] || []).push(r); });
-    const days = Object.entries(per).sort().map(([day, list]) => { let ms = 0, op = null; list.forEach(r => { if (r.kind === "in") op = r; else if (op) { ms += new Date(r.at) - new Date(op.at); op = null; } });
-      const ins = list.filter(r => r.kind === "in"), outs = list.filter(r => r.kind === "out"); return { day, first: ins[0], last: outs[outs.length - 1], hrs: ms / 36e5, open: !!op }; });
+    const days = shifts(att.filter(a => a.worker_id === w.id)).filter(x => x.day >= dayOf(from) && x.day < dayOf(to)).sort((a, b) => a.day.localeCompare(b.day)).map(x => ({ ...x, hrs: x.hours }));
     const total = days.reduce((a, x) => a + x.hrs, 0);
     const tw = tasks.filter(x => x.worker_id === w.id || !x.worker_id); const tDone = tw.filter(x => x.status === "done").length;
     const myDocs = docs.filter(d => d.need_sign && (!d.worker_id || d.worker_id === w.id));
     return `<section class="pg"><div class="hd"><div><h1>דוח חודשי · ${h(monthName)}</h1><p>${h(M.co.name)}</p></div><div class="nm"><b>${h(w.name)}</b><span>${h(langName(w.lang || "en"))}${w.job ? " · " + h(w.job) : ""}</span></div></div>
       <div class="k"><div><b>${days.length}</b><span>ימי עבודה</span></div><div><b>${total.toFixed(1)}</b><span>שעות</span></div><div><b>${tDone}/${tw.length}</b><span>משימות שבוצעו</span></div><div><b>${myDocs.filter(d => signs.some(s => s.doc_id === d.id && s.worker_id === w.id)).length}/${myDocs.length}</b><span>מסמכים שנחתמו</span></div></div>
-      <h2>נוכחות</h2>${days.length ? `<table><tr><th>תאריך</th><th>יום</th><th>כניסה</th><th>יציאה</th><th>שעות</th></tr>${days.map(x => `<tr><td>${new Date(x.day).toLocaleDateString("he-IL")}</td><td>${new Date(x.day).toLocaleDateString("he-IL", { weekday: "long" })}</td><td>${x.first ? fmtT(x.first.at) : "—"}</td><td>${x.open ? "לא הוחתמה יציאה" : x.last ? fmtT(x.last.at) : "—"}</td><td>${x.hrs ? x.hrs.toFixed(2) : "—"}</td></tr>`).join("")}<tr class="tot"><td colspan="4">סה״כ</td><td>${total.toFixed(2)}</td></tr></table>` : `<p class="mut">אין החתמות בחודש זה.</p>`}
+      <h2>נוכחות</h2>${days.length ? `<table><tr><th>תאריך</th><th>יום</th><th>כניסה</th><th>יציאה</th><th>שעות</th></tr>${days.map(x => `<tr><td>${dayStart(x.day).toLocaleDateString("he-IL")}</td><td>${dayStart(x.day).toLocaleDateString("he-IL", { weekday: "long" })}</td><td>${x.first ? fmtT(x.first.at) : "—"}</td><td>${x.last ? fmtT(x.last.at) : ""}${x.open || x.miss ? " לא הוחתמה יציאה" : x.last ? "" : "—"}</td><td>${x.hrs ? x.hrs.toFixed(2) : "—"}</td></tr>`).join("")}<tr class="tot"><td colspan="4">סה״כ</td><td>${total.toFixed(2)}</td></tr></table>` : `<p class="mut">אין החתמות בחודש זה.</p>`}
       <h2>הדרכות ומסמכים לחתימה</h2>${myDocs.length ? `<table><tr><th>מסמך</th><th>סוג</th><th>נחתם</th></tr>${myDocs.map(d => { const sg = signs.find(s => s.doc_id === d.id && s.worker_id === w.id); return `<tr><td>${h(d.title)}</td><td>${DOCK[d.kind] || ""}</td><td>${sg ? new Date(sg.signed_at).toLocaleString("he-IL") : "טרם נחתם"}</td></tr>`; }).join("")}</table>` : `<p class="mut">אין מסמכים לחתימה.</p>`}
       <div class="sig"><span>חתימת העובד: ____________</span><span>חתימת המנהל: ____________</span></div></section>`; }).join("");
   wv.document.open();
@@ -929,10 +976,10 @@ VIEWS.forms = async v => {
       : empty("form", "עוד אין מילויים לטופס הזה. העובדים ממלאים אותו בטלפון, בלשונית הטפסים.")}</section>` : empty("form", "אין טפסים")}`;
   $$("[data-f]", v).forEach(b => b.onclick = () => { M.formSel = b.dataset.f; mgrRender(); });
   if ($("#fcsv")) $("#fcsv").onclick = () => { const rows = [["עובד", "תאריך", ...f.fields.map(x => x.label)], ...ans.map(a => [wById(a.worker_id)?.name || "", new Date(a.created_at).toLocaleString("he-IL"), ...f.fields.map(fl => { const x = a.answers?.[fl.id]; return fl.type === "yesno" ? (x === true ? "כן" : x === false ? "לא" : "") : (fl.type === "text" ? a.translated?.[fl.id] || x || "" : x ?? ""); })])];
-    const csv = "﻿" + rows.map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `${f.title}.csv`; a.click(); };
+    const csv = "﻿" + rows.map(r => r.map(x => csvCell(x)).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `${f.title}.csv`; a.click(); };
   // תרגום תשובות חופשיות לעברית ושמירה
   for (const a of ans.slice(0, 40)) { if (!a.lang || a.lang === "he") continue; const need = f.fields.filter(fl => fl.type === "text" && a.answers?.[fl.id] && !a.translated?.[fl.id]); if (!need.length) continue;
-    const tr = { ...(a.translated || {}) }; for (const fl of need) { try { const r = await ai("translate", { text: String(a.answers[fl.id]), targets: ["he"], src_hint: a.lang }); if (r?.translations?.he) tr[fl.id] = r.translations.he; } catch {} }
+    const tr = { ...(a.translated || {}) }; for (const fl of need) { try { const r = await aiTr({ text: String(a.answers[fl.id]), targets: ["he"], src_hint: a.lang, glossary: gloss() }); if (r?.translations?.he) tr[fl.id] = r.translations.he; } catch {} }
     await sb.from("wt_form_answers").update({ translated: tr }).eq("id", a.id); }
 };
 // תרגום הטפסים ושמות הלשוניות לשפות העובדים (נשמר בהגדרות הלקוח)
@@ -974,7 +1021,7 @@ async function builderView(v) {
   $$("[data-rf]").forEach(b => b.onclick = () => { draft.forms.splice(+b.dataset.rf, 1); mgrRender(true); });
   $("#rv").onclick = () => { M.draft = null; applyBrand(M.cfg); mgrRender(true); };
   $("#sv").onclick = async () => { sync(); const cfg = { ...draft, i18n: M.cfg.i18n || {} };
-    try { ok(await sb.from("wt_companies").update({ config: cfg }).eq("id", M.co.id)); M.cfg = cfg; M.co.config = cfg; M.draft = null; toast("ההתאמה נשמרה ופעילה אצל הלקוח"); mgrRender(); translateCfg(); } catch (e) { toast(e.message, true); } };
+    try { ok(await sb.from("wt_companies").update({ config: cfg }).eq("id", M.co.id)); M.cfg = cfg; M.co.config = cfg; M.draft = null; toast("ההתאמה נשמרה ופעילה אצל הלקוח"); mgrRender(); translateCfg(); } catch (e) { toast(errHe(e), true); } };
   $("#go").onclick = async () => { const request = $("#req").value.trim(); if (!request) return; sync(); $("#go").disabled = true; $("#go").innerHTML = `<span class="sp"></span> בונה…`;
     try { const out = await ai("builder", { config: { ...draft, i18n: undefined }, request });
       if (!out || typeof out !== "object" || !out.modules) throw new Error("התשובה לא תקינה, נסה לנסח שוב");
@@ -999,6 +1046,7 @@ function showHelp() {
   <h4>העובד לא הבין</h4><p>ליד כל הודעה אצל העובד יש כפתור "לא הבנתי". כשהוא לוחץ, מופיעה אצלך בשיחה הודעה שהוא לא הבין, עם כפתור "ניסוח פשוט יותר". הניסוח הפשוט נכתב בתיבה, ואתה מתקן אם צריך ושולח.</p>
   <h4>הקראה לעובד</h4><p>ליד כל הודעה ובכל הדרכה יש לעובד כפתור הקראה בקול בשפה שלו. זה עוזר לעובדים שקשה להם לקרוא. בשפות שאין להן קול בטלפון של העובד, ההקראה לא תעבוד.</p>
   <h4>תיקון תרגום ומילון העסק</h4><p>בשיחה, תחת "התרגום שנשלח", יש "התרגום לא נכון? תיקון". כותבים את המילה ומה הכוונה. המונח נשמר במילון העסק, וכל ההודעות מתורגמות לפיו מעכשיו. ההודעה עצמה מתורגמת מחדש. את המילון רואים ב"הגדרות".</p>
+  <h4>מה התעדכן</h4><p>קול חלש מוגבר לבד בהקלטות ובמתמלל. המתמלל לא חוזר על מילים, ולא מוחק מה שנאמר לפני הפסקה. הקלטות ותרגומים נבדקים, ומה שחזר בשפה לא נכונה מתורגם שוב. בנוכחות, משמרת שעוברת את חצות נספרת במלואה ביום שבו התחילה, וכניסה בלי יציאה מסומנת "חסרה יציאה".</p>
   <h4>מתמלל</h4><p>בשיחה עם עובד, ליד כפתור ההקלטה, וגם ב"הודעה לכל העובדים", יש כפתור מתמלל. לוחצים ומדברים בעברית: המילים נכתבות בתיבה תוך כדי דיבור, ולחיצה נוספת עוצרת. המתמלל מקשיב לעברית בלבד. אפשר לתקן ורק אז לשלוח, והעובד מקבל אותו מתורגם. גם לעובד יש כפתור כזה בשפה שלו.</p>
   <h4>7. קריאת חירום</h4><p>לעובד יש כפתור חירום. כשהוא לוחץ עליו, מופיע אצלך פס אדום עם צליל, שם העובד, המיקום וכפתור חיוג, וגם התראה לטלפון.</p>
   <h4>התראות לטלפון</h4><p>במסך "הגדרות" לוחצים "הפעלת התראות במכשיר הזה" ומאשרים. מעכשיו כל הודעה מעובד, הודעה קולית או קריאת חירום מקפיצה התראה, גם כשהמערכת סגורה, ותוכן ההודעה כבר מתורגם לעברית. צריך להפעיל בכל מכשיר בנפרד: בטלפון ובמחשב. העובד מקבל במסך הראשי כפתור "הפעלת התראות", ואז מקבל התראה על כל הודעה, משימה או הדרכה חדשה בשפה שלו. באייפון ההתראות עובדות רק אחרי "הוספה למסך הבית".</p>
@@ -1040,13 +1088,14 @@ async function workerApp(tok) {
   K.tok = tok;
   try { K.me = await rpc("wt_me"); } catch (e) { if (/bad token/.test(e.message)) { ls.del("wt_tok"); return workerJoin(""); } return workerOffline(); }
   K.cfg = K.me.config || {}; applyBrand(K.cfg); await loadWorkerUi(K.me.lang || "en"); await loadFeed(); wRender(); if (pushState() === "granted") workerPush(false);
-  clearInterval(K.poll); K.poll = setInterval(async () => { if (document.visibilityState !== "visible") return; const before = JSON.stringify(K.feed); await loadFeed(); if (JSON.stringify(K.feed) !== before && !$(".ov") && document.activeElement?.id !== "wt") wRender(true); }, 15000);
+  const tick = async () => { if (document.visibilityState !== "visible") return; await loadFeed(); if (JSON.stringify(K.feed) !== K.shown && !$(".ov") && !busyInput() && !(speechSynthesis?.speaking) && ![...document.querySelectorAll("audio")].some(a => !a.paused)) wRender(true); };
+  clearInterval(K.poll); K.poll = setInterval(tick, 15000); if (!K.vis) { K.vis = true; document.addEventListener("visibilitychange", tick); addEventListener("online", tick); }
 }
 function workerOffline() { app().innerHTML = empty("globe", esc(t("offline")), `<button class="btn pri" onclick="location.reload()">↻</button>`); }
 async function loadFeed() { try { K.feed = await rpc("wt_feed"); } catch {} }
 const trOf = (x, field) => { const v = x.translations?.[wLang]; if (!v || x.src_lang === wLang) return field ? x[field] : x.text; return field ? (typeof v === "object" ? v[field] || x[field] : (field === "title" ? v : x[field])) : (typeof v === "object" ? v.text || x.text : v); };
 function wRender(keep) {
-  const y = keep ? ($(".main")?.scrollTop || 0) : 0;
+  const m0 = $(".main"), y = keep ? (m0?.scrollTop || 0) : 0, low = !keep || !m0 || m0.scrollHeight - m0.scrollTop - m0.clientHeight < 120, ta0 = $("#wt"), foc = ta0 && document.activeElement === ta0, draft = ta0 ? ta0.value : K.draft || "", caret = ta0?.selectionStart; K.draft = draft; K.shown = JSON.stringify(K.feed);
   const f = K.feed || { posts: [], tasks: [], docs: [] };
   const unread = f.posts.filter(p => !p.from_worker && !p.read).length, openT = f.tasks.filter(x => x.status === "open").length, needS = f.docs.filter(d => d.need_sign && !d.signed_at).length;
   const c = K.cfg || {}; const tabs = [["home", "home", t("home"), 0], ["msgs", "msg", t("msgs"), unread], modOn(c, "tasks") && ["tasks", "tasks", t("tasks"), openT], modOn(c, "docs") && ["docs", "doc", t("docs"), needS], modOn(c, "forms") && (c.forms || []).length && ["forms", "form", t("forms"), 0]].filter(Boolean);
@@ -1055,7 +1104,8 @@ function wRender(keep) {
     <main class="main" id="wv"></main><nav class="tabs w">${tabs.map(([k, i, n, c]) => `<button data-v="${k}" class="${K.tab === k ? "on" : ""}"><span class="ti">${I(i)}${c ? `<i class="cnt">${c}</i>` : ""}</span><span>${esc(n)}</span></button>`).join("")}</nav></div>`;
   $$(".tabs button").forEach(b => b.onclick = () => { K.tab = b.dataset.v; wRender(); });
   $("#wl").onchange = async e => { const l = e.target.value; await rpc("wt_set_lang", { wlang: l }); K.me.lang = l; await loadWorkerUi(l); wRender(); };
-  const v = $("#wv"); WV_[K.tab](v, f); v.scrollTop = K.tab === "msgs" ? v.scrollHeight : y;
+  const v = $("#wv"); WV_[K.tab](v, f); v.scrollTop = K.tab === "msgs" && low ? v.scrollHeight : y;
+  const ta1 = $("#wt"); if (ta1 && draft) { ta1.value = draft; if (foc) { ta1.focus(); ta1.setSelectionRange(caret, caret); } }
 }
 const WV_ = {};
 WV_.home = async (v, f) => {
@@ -1073,16 +1123,15 @@ WV_.home = async (v, f) => {
   $$("[data-sd]", v).forEach(b => b.onclick = () => { K.tab = "docs"; K.openDoc = b.dataset.sd; wRender(); });
   if ($("#ck")) $("#ck").onclick = async () => { const k = on ? "out" : "in"; $("#ck").disabled = true; $("#ck").textContent = t("locating");
     const pos = await getPos(); if (!pos) toast(t("noLoc"));
-    try { const at = await rpc("wt_clock", { k, la: pos?.lat ?? null, lo: pos?.lng ?? null }); K.me.clocked = k; K.me.clocked_at = at; toast(t("saved")); } catch (e) { toast(e.message, true); }
+    try { const at = await rpc("wt_clock", { k, la: pos?.lat ?? null, lo: pos?.lng ?? null }); K.me.clocked = k; K.me.clocked_at = at; toast(t("saved")); } catch (e) { toast(errW(e), true); }
     wRender(); };
   if ($("#sos")) $("#sos").onclick = () => sheet(esc(t("sos")), `<p class="big-q">${esc(t("sosAsk"))}</p><div class="sfoot"><button class="btn danger-solid big" id="y">${I("alert")} ${esc(t("yes"))}</button><button class="btn big" id="n">${esc(t("cancel"))}</button></div>`, (o, close) => {
     $("#n", o).onclick = close;
     $("#y", o).onclick = async () => { $("#y", o).disabled = true; const pos = await getPos();
-      try { const pid = await rpc("wt_send", { txt: "SOS", slang: wLang, trs: { he: "קריאת חירום" }, k: "sos", m: pos ? { lat: pos.lat, lng: pos.lng } : {} }); ping("post", pid); close(); toast(t("sosSent")); } catch (e) { toast(e.message, true); } }; });
+      try { const pid = await rpc("wt_send", { txt: "SOS", slang: wLang, trs: { he: "קריאת חירום" }, k: "sos", m: pos ? { lat: pos.lat, lng: pos.lng } : {} }); ping("post", pid); close(); toast(t("sosSent")); } catch (e) { toast(errW(e), true); } }; });
   const ann = f.posts.filter(p => p.kind === "announce" && !p.read).map(p => p.id); if (ann.length) rpc("wt_read", { pids: ann }).then(loadFeed);
-  if ($("#hrs")) try { const a = await rpc("wt_my_att"); const per = {}; a.slice().reverse().forEach(r => { const d = new Date(r.at).toLocaleDateString("en-CA"); (per[d] = per[d] || []).push(r); });
-    $("#hrs").innerHTML = Object.entries(per).reverse().slice(0, 7).map(([d, rs]) => { let ms = 0, op = null; rs.forEach(r => { if (r.kind === "in") op = r; else if (op) { ms += new Date(r.at) - new Date(op.at); op = null; } });
-      return `<div class="li static"><div class="lt"><b>${new Date(d).toLocaleDateString(wLang, { weekday: "short", day: "numeric", month: "numeric" })}</b><small dir="ltr">${rs.map(r => new Date(r.at).toLocaleTimeString(wLang, { hour: "2-digit", minute: "2-digit" })).join(" – ")}</small></div><b class="num">${ms ? (ms / 36e5).toFixed(1) + " " + esc(t("hours")) : ""}</b></div>`; }).join("") || `<p class="muted pad">—</p>`; } catch { $("#hrs").innerHTML = `<p class="muted pad">—</p>`; }
+  if ($("#hrs")) try { const a = await rpc("wt_my_att"); if (!$("#hrs")) return;
+    $("#hrs").innerHTML = shifts(a.map(r => ({ ...r, worker_id: "me" }))).sort((x, y) => y.day.localeCompare(x.day)).slice(0, 7).map(d => `<div class="li static"><div class="lt"><b>${dayStart(d.day).toLocaleDateString(wLang, { weekday: "short", day: "numeric", month: "numeric" })}</b><small dir="ltr">${d.list.flatMap(x => [x.in, x.out]).filter(Boolean).map(r => new Date(r.at).toLocaleTimeString(wLang, { hour: "2-digit", minute: "2-digit" })).join(" – ")}</small></div><b class="num">${d.ms ? d.hours.toFixed(1) + " " + esc(t("hours")) : ""}</b></div>`).join("") || `<p class="muted pad">—</p>`; } catch { if ($("#hrs")) $("#hrs").innerHTML = `<p class="muted pad">—</p>`; }
 };
 function getPos() { return new Promise(r => { if (!navigator.geolocation) return r(null); navigator.geolocation.getCurrentPosition(p => r({ lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }), () => r(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }); }); }
 WV_.msgs = (v, f) => {
@@ -1093,21 +1142,21 @@ WV_.msgs = (v, f) => {
       ${tr ? `<details><summary>${esc(t("original"))}</summary><span dir="rtl">${esc(p.text)}</span></details>` : ""}<small>${!mine ? esc(p.author_name || t("fromMgr")) + " · " : ""}${new Date(p.created_at).toLocaleString(wLang, { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}</small></div></div>`; }).join("") || empty("msg", esc(t("noMsgs")))}</div>`;
   const comp = document.createElement("form"); comp.className = "composer"; comp.innerHTML = `<button type="button" class="btn icon ghost" id="wph" title="${esc(t("photo"))}">${I("camera")}</button><textarea rows="1" id="wt" placeholder="${esc(t("write"))}" dir="auto"></textarea><button type="button" class="btn icon mic dict" id="wdict" title="${esc(t("dict"))}">${I("dict")}</button><button type="button" class="btn icon mic" id="wmic" title="${esc(t("rec"))}">${I("mic")}</button><button class="btn pri icon">${I("send")}</button>`;
   app().querySelector(".wapp").insertBefore(comp, $(".tabs"));
-  comp.onsubmit = async e => { e.preventDefault(); const txt = $("#wt").value.trim(); if (!txt) return; $("#wt").value = "";
-    try { const pid = await rpc("wt_send", { txt, slang: wLang, trs: {}, k: "msg", m: {} }); ping("post", pid); await loadFeed(); wRender(); } catch (er) { toast(er.message, true); $("#wt").value = txt; } };
+  comp.onsubmit = async e => { e.preventDefault(); const txt = $("#wt").value.trim(); if (!txt || K.sending) return; K.sending = true; $("#wt").value = ""; K.draft = "";
+    try { const pid = await rpc("wt_send", { txt, slang: wLang, trs: {}, k: "msg", m: {} }); ping("post", pid); await loadFeed(); wRender(); } catch (er) { toast(errW(er), true); const b = $("#wt"); if (b && !b.value.trim()) b.value = txt; else if (!b) K.draft = txt; } K.sending = false; };
   v.onclick = async e => { const sy = e.target.closest("[data-say]"); if (sy) { const p = ps.find(x => x.id === sy.dataset.say); return say(trOf(p), wLang); }
-    const nb = e.target.closest("[data-nu]"); if (nb) { nb.disabled = true; try { await wsend({ nu: nb.dataset.nu }, t("nuText")); toast(t("nuOk")); } catch (er) { toast(er.message, true); nb.disabled = false; } } };
+    const nb = e.target.closest("[data-nu]"); if (nb) { nb.disabled = true; try { await wsend({ nu: nb.dataset.nu }, t("nuText")); toast(t("nuOk")); } catch (er) { toast(errW(er), true); nb.disabled = false; } } };
   const wsend = async (m, txt = "") => { const pid = await rpc("wt_send", { txt, slang: wLang, trs: {}, k: "msg", m }); ping("post", pid); await loadFeed(); wRender(); };
   $("#wdict").onclick = () => workerDict($("#wdict"), $("#wt"));
-  $("#wmic").onclick = () => recToggle($("#wmic"), async blob => { toast(t("sending")); try { await wsend({ audio: await upMedia(blob) }); } catch (e) { toast(e.message, true); } }, { noMic: t("noMic"), rec: t("rec"), stop: t("stopRec") });
+  $("#wmic").onclick = () => recToggle($("#wmic"), async blob => { toast(t("sending")); try { await wsend({ audio: await upMedia(blob) }); } catch (e) { toast(errW(e), true); } }, { noMic: t("noMic"), rec: t("rec"), stop: t("stopRec") });
   $("#wph").onclick = () => photoSheet({ title: t("photo"), pick: t("pickPhoto"), again: t("again"), pen: t("pen"), circle: t("circle"), undo: t("undo"), cap: t("caption"), send: t("submit") },
     async (blob, cap) => { await wsend({ img: await upMedia(blob) }, cap); });
   const un = ps.filter(p => !p.from_worker && !p.read).map(p => p.id); if (un.length) rpc("wt_read", { pids: un }).then(loadFeed);
 };
 WV_.tasks = (v, f) => {
   v.innerHTML = f.tasks.length ? `<div class="tasks">${f.tasks.map(x => `<div class="task ${x.status}"><button class="tick" data-t="${x.id}" ${x.status === "done" ? "disabled" : ""} aria-label="${esc(t("markDone"))}">${x.status === "done" ? I("check") : ""}</button>
-    <div class="lt"><b dir="auto">${esc(trOf(x, "title"))}</b>${trOf(x, "title") !== x.title ? `<small dir="rtl" class="orig">${esc(x.title)}</small>` : ""}<small>${esc(t("due"))}: ${new Date(x.due).toLocaleDateString(wLang, { weekday: "short", day: "numeric", month: "numeric" })}</small></div></div>`).join("")}</div>` : empty("tasks", esc(t("noTasks")));
-  $$("[data-t]", v).forEach(b => b.onclick = async () => { b.disabled = true; try { await rpc("wt_task_done", { tid: b.dataset.t, n: "" }); toast(t("doneOk")); await loadFeed(); wRender(true); } catch (e) { toast(e.message, true); b.disabled = false; } });
+    <div class="lt"><b dir="auto">${esc(trOf(x, "title"))}</b>${trOf(x, "title") !== x.title ? `<small dir="rtl" class="orig">${esc(x.title)}</small>` : ""}<small>${esc(t("due"))}: ${dayStart(x.due).toLocaleDateString(wLang, { weekday: "short", day: "numeric", month: "numeric" })}</small></div></div>`).join("")}</div>` : empty("tasks", esc(t("noTasks")));
+  $$("[data-t]", v).forEach(b => b.onclick = async () => { b.disabled = true; try { await rpc("wt_task_done", { tid: b.dataset.t, n: "" }); toast(t("doneOk")); await loadFeed(); wRender(true); } catch (e) { toast(errW(e), true); b.disabled = false; } });
 };
 WV_.docs = (v, f) => {
   v.innerHTML = f.docs.length ? `<section class="panel"><div class="list">${f.docs.map(d => `<button class="li" data-d="${d.id}"><span class="av sq ${d.kind === "safety" ? "safe" : ""}">${I(d.kind === "safety" ? "hardhat" : "doc")}</span><div class="lt"><b dir="auto">${esc(trOf(d, "title"))}</b><small>${esc(t(d.kind))}</small></div>${d.need_sign ? (d.signed_at ? `<span class="pill on">${esc(t("signed"))}</span>` : `<span class="pill wait">${esc(t("needSign"))}</span>`) : ""}</button>`).join("")}</div></section>` : empty("doc", esc(t("noDocs")));
@@ -1116,7 +1165,7 @@ WV_.docs = (v, f) => {
       ${d.need_sign ? (d.signed_at ? `<div class="note ok">${I("check")}<div>${esc(t("signed"))} · ${new Date(d.signed_at).toLocaleString(wLang)}</div></div>` : `<label>${esc(t("signName"))}<input id="sn" value="${esc(K.me.name)}"></label><div class="sfoot"><button class="btn pri big wide" id="sg">${I("pen")} ${esc(t("sign"))}</button></div>`) : ""}`, (o, close) => {
       $("#dsay", o).onclick = () => say(trOf(d, "title") + ". " + trOf(d, "body"), wLang);
       if ($("#sg", o)) $("#sg", o).onclick = async () => { const n = $("#sn", o).value.trim(); if (n.length < 2) return; $("#sg", o).disabled = true;
-        try { await rpc("wt_sign", { did: d.id, n }); close(); toast(t("signed")); await loadFeed(); wRender(); } catch (e) { toast(e.message, true); } }; }); });
+        try { await rpc("wt_sign", { did: d.id, n }); close(); toast(t("signed")); await loadFeed(); wRender(); } catch (e) { toast(errW(e), true); } }; }); });
   if (K.openDoc) { const b = v.querySelector(`[data-d="${K.openDoc}"]`); K.openDoc = null; if (b) b.click(); }
 };
 async function workerPush(say) {
@@ -1140,8 +1189,14 @@ WV_.forms = async (v) => {
         f.fields.forEach(fl => { const el = $(`[data-q="${fl.id}"]`, o); let val = fl.type === "yesno" ? (el.dataset.val ? el.dataset.val === "yes" : null) : el.value.trim();
           if (fl.type === "number" && val !== "") val = Number(val); if (fl.required && (val === null || val === "")) miss = true; if (val !== null && val !== "") ans[fl.id] = val; });
         if (miss) return toast(t("required"), true); $("#fs", o).disabled = true;
-        try { await rpc("wt_form_submit", { fid: f.id, ans }); close(); toast(t("sentOk")); wRender(true); } catch (e) { toast(e.message, true); $("#fs", o).disabled = false; } }; }); });
+        try { await rpc("wt_form_submit", { fid: f.id, ans }); close(); toast(t("sentOk")); wRender(true); } catch (e) { toast(errW(e), true); $("#fs", o).disabled = false; } }; }); });
 };
+
+/* ---------- שמות לכפתורי סמל ולתיבות, בשביל הקראת מסך ---------- */
+function nameAll() { const wk = !!$(".wapp,.wjoin"), n0 = (h, w) => wk ? t(w) : h; $$("button,a,input,select,textarea").forEach(e => { if (e.dataset.named || e.title || e.getAttribute("aria-label")) return; e.dataset.named = 1; if ((e.innerText || "").trim() && !/SELECT|INPUT|TEXTAREA/.test(e.tagName)) return;
+  const h = e.getAttribute("href") || ""; let n = !/SELECT|INPUT|TEXTAREA/.test(e.tagName) && e.textContent.trim() ? e.textContent.trim() : e.id === "dd" ? "תאריך" : e.classList.contains("x") ? n0("סגירה", "cancel") : e.id === "bk" ? n0("חזרה", "home") : h.startsWith("tel:") ? "חיוג" : /maps/.test(h) ? "מיקום" : e.id === "wl" ? t("lang") : e.closest(".composer") && e.classList.contains("pri") ? n0("שליחה", "send") : { sitef: "בחירת אתר", rct: "שעת התזכורת לכניסה", rst: "שעת התזכורת לחתימה" }[e.id] || (e.dataset.tm !== undefined ? "עד כמה עובדים" : e.dataset.tp !== undefined ? "מחיר לחודש" : "");
+  if (!n) n = e.closest("label,.inl")?.innerText?.trim().split("\n")[0] || e.placeholder || ""; if (n) e.setAttribute("aria-label", n); }); }
+{ let nt = 0; new MutationObserver(() => { if (!nt) nt = setTimeout(() => { nt = 0; nameAll(); }, 150); }).observe(document.documentElement, { childList: true, subtree: true }); }
 
 /* ---------- התחלה ---------- */
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
