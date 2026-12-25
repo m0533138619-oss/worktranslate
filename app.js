@@ -11,6 +11,9 @@ const ok = ({ data, error }) => { if (error) throw error; return data; };
 const APP = location.origin + location.pathname.replace(/[^/]*$/, "");
 const app = () => $("#app");
 const toast = (m, bad) => { const el = document.createElement("div"); el.className = "toast" + (bad ? " bad" : ""); el.innerHTML = (bad ? I("alert") : I("check")) + `<span>${esc(m)}</span>`; document.body.appendChild(el); setTimeout(() => el.remove(), 3400); };
+// שדה חסר: אומרים מה חסר ומסמנים אותו. כפתור שהפעולה שלו נכשלה חוזר לכיתוב הרגיל
+const need = (el, m) => { el?.focus(); toast(m, true); };
+const hold = b => { b.dataset.h0 = b.innerHTML; return b; }, unhold = b => { if (!b) return; b.disabled = false; if (b.dataset.h0) b.innerHTML = b.dataset.h0; };
 const fmtT = d => new Date(d).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
 const fmtD = d => new Date(d).toLocaleDateString("he-IL", { day: "numeric", month: "numeric" });
 // תאריך לפי שעון המקום (לא UTC): אחרי חצות זה כבר היום החדש
@@ -562,7 +565,7 @@ function addWorkerSheet() {
     $("#sv", o).onclick = async () => { const name = $("#wn", o).value.trim(); if (!name) return toast("יש להזין שם", true); $("#sv", o).disabled = true;
       try { const w = ok(await sb.from("wt_workers").insert({ company_id: M.co.id, name, lang: $("#wl", o).value, phone: $("#wp", o).value.trim() || null, job: $("#wj", o).value.trim() || null, site_id: $("#ws", o)?.value || null }).select().single());
         await loadWorkers(); close(); inviteSheet(w); ensureUi(w.lang); }
-      catch (e) { if (/plan_limit/.test(e.message)) { close(); upgradeSheet(true); } else { toast(errHe(e), true); $("#sv", o).disabled = false; } } };
+      catch (e) { if (/plan_limit/.test(e.message)) { close(); upgradeSheet(true); } else { toast(errHe(e), true); unhold($("#sv", o)); } } };
   });
 }
 function inviteSheet(w) {
@@ -620,15 +623,15 @@ function bcastSheet() {
     <textarea id="tx" rows="6" placeholder="לדוגמה: מחר מתחילים בשש בבוקר. יש להגיע עם כובע ובקבוק מים."></textarea><div class="sfoot"><button type="button" class="btn mic dict" id="bdict" title="מתמלל: מדברים והטקסט נכתב בתיבה">${I("dict")}<span>מתמלל</span></button><button class="btn pri" id="sd">${I("send")} תרגום ושליחה</button></div>`, (o, close) => {
     $$("#bsc button", o).forEach(b => b.onclick = () => $$("#bsc button", o).forEach(x => x.classList.toggle("on", x === b)));
     $("#bdict", o).onclick = () => mgrDict($("#bdict", o), $("#tx", o));
-    $("#sd", o).onclick = async () => { const text = $("#tx", o).value.trim(); if (!text) return; $("#sd", o).disabled = true; $("#sd", o).innerHTML = `<span class="sp"></span> מתרגם…`;
+    $("#sd", o).onclick = async () => { const text = $("#tx", o).value.trim(); if (!text) return need($("#tx", o), "קודם כתוב הודעה"); $("#sd", o).disabled = true; hold($("#sd", o)).innerHTML = `<span class="sp"></span> מתרגם…`;
       const onlySite = M.site && $("#bsc .on", o)?.dataset.s === "site";
       if (onlySite) { const ws = M.workers.filter(w => w.active); const tr = await trTo(text, [...new Set(ws.map(w => w.lang))]);
         try { const rows = ok(await sb.from("wt_posts").insert(ws.map(w => ({ company_id: M.co.id, worker_id: w.id, kind: "msg", text, src_lang: "he", translations: tr[w.lang] ? { [w.lang]: tr[w.lang] } : {}, meta: { bcast: M.site }, author: M.me.id, author_name: M.myName }))).select("id"));
-          rows.forEach(x => ping("post", x.id)); close(); toast(`ההודעה נשלחה ל־${ws.length} עובדים באתר`); mgrRender(); } catch (e) { toast(errHe(e), true); $("#sd", o).disabled = false; }
+          rows.forEach(x => ping("post", x.id)); close(); toast(`ההודעה נשלחה ל־${ws.length} עובדים באתר`); mgrRender(); } catch (e) { toast(errHe(e), true); unhold($("#sd", o)); }
         return; }
       const tr = await trTo(text, langs);
       try { const r = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, kind: "announce", text, src_lang: "he", translations: tr, author: M.me.id, author_name: M.myName }).select("id").single()); ping("post", r.id); close(); toast("ההודעה נשלחה לכל העובדים"); M.view = "msgs"; mgrRender(); }
-      catch (e) { toast(errHe(e), true); $("#sd", o).disabled = false; } };
+      catch (e) { toast(errHe(e), true); unhold($("#sd", o)); } };
   });
 }
 async function openChat(wid, keep) {
@@ -765,11 +768,11 @@ function taskSheet(day = today()) {
     <textarea id="tt" rows="5" placeholder="קטיף בשורה 4&#10;העברת הארגזים הכחולים למחסן"></textarea>
     <div class="row2"><label>אחראי<select id="tw"><option value="">כל העובדים</option>${act.map(w => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label>
     <label>תאריך<input type="date" id="td" value="${day}"></label></div><div class="sfoot"><button class="btn pri" id="sv">תרגום ושמירה</button></div>`, (o, close) => {
-    $("#sv", o).onclick = async () => { const lines = $("#tt", o).value.split("\n").map(s => s.trim()).filter(Boolean); if (!lines.length) return;
-      const wid = $("#tw", o).value || null; const langs = wid ? [wById(wid).lang] : actLangs(); $("#sv", o).disabled = true; $("#sv", o).innerHTML = `<span class="sp"></span> מתרגם…`;
+    $("#sv", o).onclick = async () => { const lines = $("#tt", o).value.split("\n").map(s => s.trim()).filter(Boolean); if (!lines.length) return need($("#tt", o), "קודם כתוב משימה");
+      const wid = $("#tw", o).value || null; const langs = wid ? [wById(wid).lang] : actLangs(); $("#sv", o).disabled = true; hold($("#sv", o)).innerHTML = `<span class="sp"></span> מתרגם…`;
       try { const rows = []; for (const title of lines) rows.push({ company_id: M.co.id, worker_id: wid, title, src_lang: "he", translations: await trTo(title, langs), due: $("#td", o).value });
         const ins = ok(await sb.from("wt_tasks").insert(rows).select("id")); ins.forEach(x => ping("task", x.id)); close(); toast("המשימות נשלחו"); M.view = "tasks"; M.taskDay = $("#td", o).value; mgrRender(); }
-      catch (e) { toast(errHe(e), true); $("#sv", o).disabled = false; } };
+      catch (e) { toast(errHe(e), true); unhold($("#sv", o)); } };
   });
 }
 
@@ -802,10 +805,10 @@ function docSheet(kind0) {
     $$(".seg button", o).forEach(b => b.onclick = () => setK(b.dataset.k)); setK(kind);
     $$("[data-t]", o).forEach(b => b.onclick = () => { const [n, body] = SAFETY[+b.dataset.t]; $("#dt", o).value = "הדרכת בטיחות: " + n; $("#db", o).value = body; });
     $("#sv", o).onclick = async () => { const title = $("#dt", o).value.trim(), body = $("#db", o).value.trim(); if (!title) return toast("יש להזין כותרת", true);
-      const wid = $("#dw", o).value || null; const langs = wid ? [wById(wid).lang] : actLangs(); $("#sv", o).disabled = true; $("#sv", o).innerHTML = `<span class="sp"></span> מתרגם…`;
+      const wid = $("#dw", o).value || null; const langs = wid ? [wById(wid).lang] : actLangs(); $("#sv", o).disabled = true; hold($("#sv", o)).innerHTML = `<span class="sp"></span> מתרגם…`;
       const tT = await trTo(title, langs), tB = body ? await trTo(body, langs) : {}; const tr = {}; langs.forEach(l => { if (tT[l]) tr[l] = { title: tT[l], body: tB[l] || "" }; });
       try { const r = ok(await sb.from("wt_docs").insert({ company_id: M.co.id, worker_id: wid, kind, title, body, src_lang: "he", translations: tr, need_sign: $("#ns", o).checked }).select("id").single()); ping("doc", r.id); close(); toast("פורסם ונשלח לעובדים"); mgrRender(); }
-      catch (e) { toast(errHe(e), true); $("#sv", o).disabled = false; } };
+      catch (e) { toast(errHe(e), true); unhold($("#sv", o)); } };
   });
 }
 function docView(d, signs) {
@@ -865,7 +868,7 @@ VIEWS.set = async v => {
   $("#sv").onclick = async () => { ok(await sb.from("wt_companies").update({ name: $("#cn").value.trim() || M.co.name }).eq("id", M.co.id)); M.co.name = $("#cn").value.trim() || M.co.name; toast("נשמר"); mgrRender(true); };
   if ($("#sw")) $("#sw").onchange = e => { ls.set("wt_co", e.target.value); mgrStart(); };
   $("#newco").onclick = mgrSetup; $("#hp").onclick = showHelp;
-  $("#sa").onclick = async () => { const name = $("#sn").value.trim(); if (!name) return; try { ok(await sb.from("wt_sites").insert({ company_id: M.co.id, name })); await loadWorkers(); toast("האתר נוסף"); mgrRender(true); } catch (e) { toast(errHe(e), true); } };
+  $("#sa").onclick = async () => { const name = $("#sn").value.trim(); if (!name) return need($("#sn"), "יש להזין שם"); try { ok(await sb.from("wt_sites").insert({ company_id: M.co.id, name })); await loadWorkers(); toast("האתר נוסף"); mgrRender(true); } catch (e) { toast(errHe(e), true); } };
   $$("[data-ds]").forEach(b => b.onclick = async () => { if (!confirm("למחוק את האתר? העובדים שלו יישארו בלי אתר.")) return; ok(await sb.from("wt_sites").delete().eq("id", b.dataset.ds)); await loadWorkers(); mgrRender(true); });
   $("#rsv").onclick = async () => { const rem = { clock: $("#rc").checked, clock_time: $("#rct").value || "07:30", sign: $("#rs").checked, sign_time: $("#rst").value || "12:00", days: $$("[data-dd]").filter(x => x.checked).map(x => +x.dataset.dd) };
     try { ok(await sb.from("wt_companies").update({ rem }).eq("id", M.co.id)); M.co.rem = rem; toast("התזכורות נשמרו"); } catch (e) { toast(errHe(e), true); } };
@@ -891,7 +894,7 @@ async function upgradeSheet(limitHit) {
     if ($("#us", o)) $("#us", o).onclick = async () => { $("#us", o).disabled = true;
       const v = $("input[name=tier]:checked", o)?.value; const t = tiers().find(x => String(x.max ?? "") === v) || rec;
       try { const r = ok(await sb.from("wt_upgrades").insert({ company_id: M.co.id, name: M.myName, note: $("#un", o).value.trim() || null, tier_max: t.max ?? null, price: t.price }).select("id").single()); ping("upgrade", r.id); close(); toast("הבקשה נשלחה. המנוי יופעל אחרי אישור התשלום"); }
-      catch (e) { toast(errHe(e), true); $("#us", o).disabled = false; } };
+      catch (e) { toast(errHe(e), true); unhold($("#us", o)); } };
   });
 }
 async function adminPanel(box) {
@@ -924,8 +927,8 @@ function monthSheet() {
   sheet("דוח חודשי", `<p class="muted">דוח מסודר לכל עובד: ימי עבודה, שעות, משימות שבוצעו והדרכות שנחתמו. נפתח להדפסה או לשמירה כ־PDF.</p>
     <div class="row2"><label>חודש<input type="month" id="mm" value="${m0}"></label><label>עובד<select id="mw"><option value="">כל העובדים</option>${M.workers.map(w => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label></div>
     <div class="sfoot"><button class="btn pri" id="mg">${I("print")} הפקת הדוח</button></div>`, (o, close) => {
-    $("#mg", o).onclick = async () => { const ym = $("#mm", o).value; if (!ym) return; const wid = $("#mw", o).value; $("#mg", o).disabled = true; $("#mg", o).innerHTML = `<span class="sp"></span> מכין…`;
-      try { await monthReport(ym, wid); close(); } catch (e) { toast(errHe(e), true); $("#mg", o).disabled = false; } };
+    $("#mg", o).onclick = async () => { const ym = $("#mm", o).value; if (!ym) return need($("#mm", o), "יש לבחור חודש"); const wid = $("#mw", o).value; $("#mg", o).disabled = true; hold($("#mg", o)).innerHTML = `<span class="sp"></span> מכין…`;
+      try { await monthReport(ym, wid); close(); } catch (e) { toast(errHe(e), true); unhold($("#mg", o)); } };
   });
 }
 async function monthReport(ym, wid) {
@@ -1015,14 +1018,14 @@ async function builderView(v) {
       <h4>טפסים (${(draft.forms || []).length})</h4>${(draft.forms || []).map((f, i) => `<div class="fbox"><div class="fh"><b>${esc(f.title)}</b><button class="btn icon ghost" data-rf="${i}" title="הסרה">${I("trash")}</button></div>${f.desc ? `<small class="muted">${esc(f.desc)}</small>` : ""}
         <ul>${(f.fields || []).map(fl => `<li>${esc(fl.label)} <span class="chip">${FT[fl.type] || fl.type}${fl.options?.length ? ": " + fl.options.map(esc).join(" / ") : ""}</span>${fl.required ? " *" : ""}</li>`).join("")}</ul></div>`).join("") || `<p class="muted">אין טפסים. כתוב בבקשה איזה טופס הלקוח צריך.</p>`}
       <div class="sfoot"><button class="btn pri" id="sv" ${dirty ? "" : "disabled"}>${I("save")} שמירה והפעלה אצל הלקוח</button><button class="btn" id="rv" ${dirty ? "" : "disabled"}>ביטול שינויים</button></div></div></section></div>`;
-  const sync = () => { draft.brand = { color: $("#c1").value, accent: $("#c2").value }; draft.modules = Object.fromEntries($$("[data-m]").map(x => [x.dataset.m, x.checked]));
+  const sync = () => { draft.brand = { color: $("#c1").value, accent: $("#c2").value }; draft.modules = Object.fromEntries($$(".mods [data-m]").map(x => [x.dataset.m, x.checked]));
     draft.labels = Object.fromEntries($$("[data-l]").map(x => [x.dataset.l, x.value.trim()])); draft.worker_title = $("#wtt").value.trim(); };
-  $$("#c1,#c2,[data-m],[data-l],#wtt").forEach(x => x.onchange = () => { sync(); applyBrand(draft); mgrRender(true); });
+  $$("#c1,#c2,.mods [data-m],[data-l],#wtt").forEach(x => { x.oninput = () => { $("#sv").disabled = $("#rv").disabled = false; }; x.onchange = () => { sync(); applyBrand(draft); setTimeout(() => { if (M.draft === draft && M.view === "builder" && $("#sv")) mgrRender(true); }, 250); }; });
   $$("[data-rf]").forEach(b => b.onclick = () => { draft.forms.splice(+b.dataset.rf, 1); mgrRender(true); });
   $("#rv").onclick = () => { M.draft = null; applyBrand(M.cfg); mgrRender(true); };
   $("#sv").onclick = async () => { sync(); const cfg = { ...draft, i18n: M.cfg.i18n || {} };
     try { ok(await sb.from("wt_companies").update({ config: cfg }).eq("id", M.co.id)); M.cfg = cfg; M.co.config = cfg; M.draft = null; toast("ההתאמה נשמרה ופעילה אצל הלקוח"); mgrRender(); translateCfg(); } catch (e) { toast(errHe(e), true); } };
-  $("#go").onclick = async () => { const request = $("#req").value.trim(); if (!request) return; sync(); $("#go").disabled = true; $("#go").innerHTML = `<span class="sp"></span> בונה…`;
+  $("#go").onclick = async () => { const request = $("#req").value.trim(); if (!request) return need($("#req"), "קודם כתוב מה לבנות"); sync(); $("#go").disabled = true; $("#go").innerHTML = `<span class="sp"></span> בונה…`;
     try { const out = await ai("builder", { config: { ...draft, i18n: undefined }, request });
       if (!out || typeof out !== "object" || !out.modules) throw new Error("התשובה לא תקינה, נסה לנסח שוב");
       out.forms = (out.forms || []).filter(f => f && f.id && f.title && Array.isArray(f.fields)).map(f => ({ ...f, id: String(f.id).replace(/[^a-z0-9_]/gi, "_").slice(0, 40), fields: f.fields.filter(fl => fl && fl.id && fl.label).map(fl => ({ ...fl, id: String(fl.id).replace(/[^a-z0-9_]/gi, "_").slice(0, 40), type: FT[fl.type] ? fl.type : "text" })) }));
@@ -1046,7 +1049,7 @@ function showHelp() {
   <h4>העובד לא הבין</h4><p>ליד כל הודעה אצל העובד יש כפתור "לא הבנתי". כשהוא לוחץ, מופיעה אצלך בשיחה הודעה שהוא לא הבין, עם כפתור "ניסוח פשוט יותר". הניסוח הפשוט נכתב בתיבה, ואתה מתקן אם צריך ושולח.</p>
   <h4>הקראה לעובד</h4><p>ליד כל הודעה ובכל הדרכה יש לעובד כפתור הקראה בקול בשפה שלו. זה עוזר לעובדים שקשה להם לקרוא. בשפות שאין להן קול בטלפון של העובד, ההקראה לא תעבוד.</p>
   <h4>תיקון תרגום ומילון העסק</h4><p>בשיחה, תחת "התרגום שנשלח", יש "התרגום לא נכון? תיקון". כותבים את המילה ומה הכוונה. המונח נשמר במילון העסק, וכל ההודעות מתורגמות לפיו מעכשיו. ההודעה עצמה מתורגמת מחדש. את המילון רואים ב"הגדרות".</p>
-  <h4>מה התעדכן</h4><p>קול חלש מוגבר לבד בהקלטות ובמתמלל. המתמלל לא חוזר על מילים, ולא מוחק מה שנאמר לפני הפסקה. הקלטות ותרגומים נבדקים, ומה שחזר בשפה לא נכונה מתורגם שוב. בנוכחות, משמרת שעוברת את חצות נספרת במלואה ביום שבו התחילה, וכניסה בלי יציאה מסומנת "חסרה יציאה".</p>
+  <h4>מה התעדכן</h4><p>קול חלש מוגבר לבד בהקלטות ובמתמלל. המתמלל לא חוזר על מילים, ולא מוחק מה שנאמר לפני הפסקה. הקלטות ותרגומים נבדקים, ומה שחזר בשפה לא נכונה מתורגם שוב. בנוכחות, משמרת שעוברת את חצות נספרת במלואה ביום שבו התחילה, וכניסה בלי יציאה מסומנת "חסרה יציאה". קריאת חירום וכניסה לעבודה נשלחות גם כשהטלפון לא נותן מיקום. כשחסר פרט, המערכת אומרת מה חסר, ואחרי תקלה אפשר ללחוץ שוב.</p>
   <h4>מתמלל</h4><p>בשיחה עם עובד, ליד כפתור ההקלטה, וגם ב"הודעה לכל העובדים", יש כפתור מתמלל. לוחצים ומדברים בעברית: המילים נכתבות בתיבה תוך כדי דיבור, ולחיצה נוספת עוצרת. המתמלל מקשיב לעברית בלבד. אפשר לתקן ורק אז לשלוח, והעובד מקבל אותו מתורגם. גם לעובד יש כפתור כזה בשפה שלו.</p>
   <h4>7. קריאת חירום</h4><p>לעובד יש כפתור חירום. כשהוא לוחץ עליו, מופיע אצלך פס אדום עם צליל, שם העובד, המיקום וכפתור חיוג, וגם התראה לטלפון.</p>
   <h4>התראות לטלפון</h4><p>במסך "הגדרות" לוחצים "הפעלת התראות במכשיר הזה" ומאשרים. מעכשיו כל הודעה מעובד, הודעה קולית או קריאת חירום מקפיצה התראה, גם כשהמערכת סגורה, ותוכן ההודעה כבר מתורגם לעברית. צריך להפעיל בכל מכשיר בנפרד: בטלפון ובמחשב. העובד מקבל במסך הראשי כפתור "הפעלת התראות", ואז מקבל התראה על כל הודעה, משימה או הדרכה חדשה בשפה שלו. באייפון ההתראות עובדות רק אחרי "הוספה למסך הבית".</p>
@@ -1127,13 +1130,14 @@ WV_.home = async (v, f) => {
     wRender(); };
   if ($("#sos")) $("#sos").onclick = () => sheet(esc(t("sos")), `<p class="big-q">${esc(t("sosAsk"))}</p><div class="sfoot"><button class="btn danger-solid big" id="y">${I("alert")} ${esc(t("yes"))}</button><button class="btn big" id="n">${esc(t("cancel"))}</button></div>`, (o, close) => {
     $("#n", o).onclick = close;
-    $("#y", o).onclick = async () => { $("#y", o).disabled = true; const pos = await getPos();
-      try { const pid = await rpc("wt_send", { txt: "SOS", slang: wLang, trs: { he: "קריאת חירום" }, k: "sos", m: pos ? { lat: pos.lat, lng: pos.lng } : {} }); ping("post", pid); close(); toast(t("sosSent")); } catch (e) { toast(errW(e), true); } }; });
+    $("#y", o).onclick = async () => { $("#y", o).disabled = true; const pos = await getPos(4000);
+      try { const pid = await rpc("wt_send", { txt: "SOS", slang: wLang, trs: { he: "קריאת חירום" }, k: "sos", m: pos ? { lat: pos.lat, lng: pos.lng } : {} }); ping("post", pid); close(); toast(t("sosSent")); } catch (e) { toast(errW(e), true); if ($("#y", o)) $("#y", o).disabled = false; } }; });
   const ann = f.posts.filter(p => p.kind === "announce" && !p.read).map(p => p.id); if (ann.length) rpc("wt_read", { pids: ann }).then(loadFeed);
   if ($("#hrs")) try { const a = await rpc("wt_my_att"); if (!$("#hrs")) return;
     $("#hrs").innerHTML = shifts(a.map(r => ({ ...r, worker_id: "me" }))).sort((x, y) => y.day.localeCompare(x.day)).slice(0, 7).map(d => `<div class="li static"><div class="lt"><b>${dayStart(d.day).toLocaleDateString(wLang, { weekday: "short", day: "numeric", month: "numeric" })}</b><small dir="ltr">${d.list.flatMap(x => [x.in, x.out]).filter(Boolean).map(r => new Date(r.at).toLocaleTimeString(wLang, { hour: "2-digit", minute: "2-digit" })).join(" – ")}</small></div><b class="num">${d.ms ? d.hours.toFixed(1) + " " + esc(t("hours")) : ""}</b></div>`).join("") || `<p class="muted pad">—</p>`; } catch { if ($("#hrs")) $("#hrs").innerHTML = `<p class="muted pad">—</p>`; }
 };
-function getPos() { return new Promise(r => { if (!navigator.geolocation) return r(null); navigator.geolocation.getCurrentPosition(p => r({ lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }), () => r(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }); }); }
+// הזמן המוגבל של הדפדפן לא סופר את ההמתנה לאישור המיקום, ולכן יש כאן גבול משלנו: כניסה לעבודה וקריאת חירום לא נתקעות
+function getPos(max = 14000) { return new Promise(r => { setTimeout(() => r(null), max); if (!navigator.geolocation) return r(null); navigator.geolocation.getCurrentPosition(p => r({ lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }), () => r(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }); }); }
 WV_.msgs = (v, f) => {
   const ps = f.posts;
   v.classList.add("nopad");
@@ -1164,8 +1168,8 @@ WV_.docs = (v, f) => {
     sheet(`<span dir="auto">${esc(trOf(d, "title"))}</span>`, `<button type="button" class="btn ghost sm" id="dsay">${I("speaker")} ${esc(t("listen"))}</button><div class="docbody" dir="auto">${esc(trOf(d, "body")).replace(/\n/g, "<br>")}</div>
       ${d.need_sign ? (d.signed_at ? `<div class="note ok">${I("check")}<div>${esc(t("signed"))} · ${new Date(d.signed_at).toLocaleString(wLang)}</div></div>` : `<label>${esc(t("signName"))}<input id="sn" value="${esc(K.me.name)}"></label><div class="sfoot"><button class="btn pri big wide" id="sg">${I("pen")} ${esc(t("sign"))}</button></div>`) : ""}`, (o, close) => {
       $("#dsay", o).onclick = () => say(trOf(d, "title") + ". " + trOf(d, "body"), wLang);
-      if ($("#sg", o)) $("#sg", o).onclick = async () => { const n = $("#sn", o).value.trim(); if (n.length < 2) return; $("#sg", o).disabled = true;
-        try { await rpc("wt_sign", { did: d.id, n }); close(); toast(t("signed")); await loadFeed(); wRender(); } catch (e) { toast(errW(e), true); } }; }); });
+      if ($("#sg", o)) $("#sg", o).onclick = async () => { const n = $("#sn", o).value.trim(); if (n.length < 2) return $("#sn", o).focus(); $("#sg", o).disabled = true;
+        try { await rpc("wt_sign", { did: d.id, n }); close(); toast(t("signed")); await loadFeed(); wRender(); } catch (e) { toast(errW(e), true); if ($("#sg", o)) $("#sg", o).disabled = false; } }; }); });
   if (K.openDoc) { const b = v.querySelector(`[data-d="${K.openDoc}"]`); K.openDoc = null; if (b) b.click(); }
 };
 async function workerPush(say) {
