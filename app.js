@@ -298,6 +298,8 @@ const W = {
   photo: "Send a photo", pickPhoto: "Take or choose a photo", again: "Choose another photo", pen: "Draw", circle: "Circle", undo: "Undo", caption: "Add a few words (optional)",
   failed: "Something went wrong. Please try again.",
   notifOn: "Turn on notifications", notifOk: "Notifications are on", notifNo: "Notifications were not allowed", safety: "Safety training", mustRead: "Please read and confirm",
+  leave: "Ask for time off", fromDay: "From", toDay: "Until", why: "Reason (optional)", fault: "Report a problem", faultWhat: "What is broken or not safe?", danger: "People are in danger", photoOpt: "Photo (optional)",
+  myShifts: "My shifts", dayOff: "Day off", validTo: "Document valid until", expired: "Document expired on",
 };
 const WV = Object.keys(W).length + ":" + JSON.stringify(W).length;
 let WT = W, wLang = "en";
@@ -467,10 +469,10 @@ async function sosAlert(r) {
   try { if (Notification.permission === "granted") new Notification("קריאת חירום", { body: r.author_name, icon: "icon-192.png" }); } catch {}
 }
 
-const TABS0 = [["home", "home", "סקירה"], ["workers", "users", "עובדים"], ["msgs", "msg", "הודעות"], ["tasks", "tasks", "משימות"], ["docs", "doc", "נהלים"], ["att", "clock", "נוכחות"], ["set", "settings", "הגדרות"]];
-const TITLES0 = { home: "סקירה כללית", workers: "עובדים", msgs: "הודעות", tasks: "משימות", docs: "נהלים ומסמכים", att: "נוכחות", set: "הגדרות" };
+const TABS0 = [["home", "home", "סקירה"], ["workers", "users", "עובדים"], ["msgs", "msg", "הודעות"], ["tasks", "tasks", "משימות"], ["docs", "doc", "נהלים"], ["att", "clock", "נוכחות"], ["ops", "briefcase", "תפעול"], ["set", "settings", "הגדרות"]];
+const TITLES0 = { home: "סקירה כללית", workers: "עובדים", msgs: "הודעות", tasks: "משימות", docs: "נהלים ומסמכים", att: "נוכחות", ops: "תפעול", set: "הגדרות" };
 /* ---------- התאמה ללקוח (מצב בונה) ---------- */
-const MODS = { tasks: "tasks", docs: "docs", att: "attendance" };
+const MODS = { tasks: "tasks", docs: "docs", att: "attendance", ops: "ops" };
 const modOn = (cfg, k) => (cfg?.modules?.[k] ?? true) !== false;
 function applyBrand(cfg) { const r = document.documentElement.style; const b = cfg?.brand || {};
   if (/^#[0-9a-f]{6}$/i.test(b.color || "")) { r.setProperty("--navy", b.color); r.setProperty("--navy2", b.color); } else { r.removeProperty("--navy"); r.removeProperty("--navy2"); }
@@ -491,7 +493,7 @@ function shell(main, title, actions = "") {
 }
 const ACTIONS = { home: `<button class="btn pri" data-go="bcast">${I("megaphone")}<span>הודעה לכולם</span></button>`, workers: `<button class="btn pri" data-go="addw">${I("plus")}<span>עובד חדש</span></button>`,
   msgs: `<button class="btn pri" data-go="bcast">${I("megaphone")}<span>הודעה לכולם</span></button>`, tasks: `<button class="btn pri" data-go="task">${I("plus")}<span>משימה</span></button>`,
-  docs: `<button class="btn pri" data-go="doc">${I("plus")}<span>הדרכה או נוהל</span></button>`, att: "", set: "", forms: "", builder: "" };
+  docs: `<button class="btn pri" data-go="doc">${I("plus")}<span>הדרכה או נוהל</span></button>`, att: "", ops: "", set: "", forms: "", builder: "" };
 function bindShell() {
   $$(".side nav button, .tabs button").forEach(b => b.onclick = () => { M.view = b.dataset.v; M.chatW = null; mgrRender(); });
   $("#help") && ($("#help").onclick = showHelp); $("#help2") && ($("#help2").onclick = showHelp);
@@ -500,7 +502,7 @@ function bindShell() {
 async function mgrRender(keep) {
   const y = keep ? ($(".main")?.scrollTop || 0) : 0;
   const view = VIEWS[M.view] && TABS_().some(x => x[0] === M.view) ? M.view : "home"; if (view !== "builder") applyBrand(M.cfg);
-  const siteSel = (M.sites || []).length && ["home", "workers", "msgs", "tasks", "att"].includes(view) ? `<label class="sitef">${I("pin")}<select id="sitef"><option value="">כל האתרים</option>${M.sites.map(x => `<option value="${x.id}" ${x.id === M.site ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : "";
+  const siteSel = (M.sites || []).length && ["home", "workers", "msgs", "tasks", "att", "ops"].includes(view) ? `<label class="sitef">${I("pin")}<select id="sitef"><option value="">כל האתרים</option>${M.sites.map(x => `<option value="${x.id}" ${x.id === M.site ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : "";
   app().innerHTML = shell(`<div class="spin"></div>`, `<div class="ttl"><h1>${esc(TITLE(view))}</h1><small>${esc(M.co.name)}${M.site ? " · " + esc(siteName(M.site)) : ""}</small></div>`, siteSel + ACTIONS[view]);
   bindShell();
   if ($("#sitef")) $("#sitef").onchange = async e => { M.site = e.target.value; ls.set("wt_site_" + M.co.id, M.site); await loadWorkers(); mgrRender(); };
@@ -997,7 +999,7 @@ async function translateCfg() {
 }
 
 /* ---------- בונה: התאמה ללקוח בשפה חופשית ---------- */
-const MOD_NAMES = { broadcast: "הודעה לכולם", tasks: "משימות", docs: "נהלים ומסמכים", attendance: "נוכחות", sos: "קריאת חירום", forms: "טפסים מותאמים" };
+const MOD_NAMES = { broadcast: "הודעה לכולם", tasks: "משימות", docs: "נהלים ומסמכים", attendance: "נוכחות", ops: "תפעול", sos: "קריאת חירום", forms: "טפסים מותאמים" };
 const FT = { text: "טקסט חופשי", number: "מספר", yesno: "כן / לא", choice: "בחירה מרשימה", date: "תאריך" };
 VIEWS.builder = async v => { await builderView(v); if (M.admin) { const box = document.createElement("div"); v.prepend(box); try { await adminPanel(box); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; } } };
 async function builderView(v) {
@@ -1013,7 +1015,7 @@ async function builderView(v) {
     <section class="panel"><div class="ph"><h2>התוצאה ${dirty ? `<span class="pill wait">לא נשמר</span>` : `<span class="pill on">פעיל אצל הלקוח</span>`}</h2></div><div class="pb">
       <h4>צבעים</h4><div class="row2"><label>צבע ראשי<input type="color" id="c1" value="${esc(draft.brand?.color || "#0b2545")}"></label><label>צבע הדגשה<input type="color" id="c2" value="${esc(draft.brand?.accent || "#0d9488")}"></label></div>
       <h4>מודולים</h4><div class="mods">${Object.entries(MOD_NAMES).map(([k, n]) => `<label class="chk"><input type="checkbox" data-m="${k}" ${mods[k] !== false ? "checked" : ""}> ${n}</label>`).join("")}</div>
-      <h4>שמות בתפריט</h4><div class="row2">${[["home", "סקירה"], ["workers", "עובדים"], ["msgs", "הודעות"], ["tasks", "משימות"], ["docs", "נהלים"], ["att", "נוכחות"], ["forms", "טפסים"]].map(([k, d]) => `<label>${d}<input data-l="${k}" value="${esc(draft.labels?.[k] || "")}" placeholder="${d}"></label>`).join("")}</div>
+      <h4>שמות בתפריט</h4><div class="row2">${[["home", "סקירה"], ["workers", "עובדים"], ["msgs", "הודעות"], ["tasks", "משימות"], ["docs", "נהלים"], ["att", "נוכחות"], ["ops", "תפעול"], ["forms", "טפסים"]].map(([k, d]) => `<label>${d}<input data-l="${k}" value="${esc(draft.labels?.[k] || "")}" placeholder="${d}"></label>`).join("")}</div>
       <label>איך הלקוח קורא לעובד<input id="wtt" value="${esc(draft.worker_title || "")}" placeholder="עובד"></label>
       <h4>טפסים (${(draft.forms || []).length})</h4>${(draft.forms || []).map((f, i) => `<div class="fbox"><div class="fh"><b>${esc(f.title)}</b><button class="btn icon ghost" data-rf="${i}" title="הסרה">${I("trash")}</button></div>${f.desc ? `<small class="muted">${esc(f.desc)}</small>` : ""}
         <ul>${(f.fields || []).map(fl => `<li>${esc(fl.label)} <span class="chip">${FT[fl.type] || fl.type}${fl.options?.length ? ": " + fl.options.map(esc).join(" / ") : ""}</span>${fl.required ? " *" : ""}</li>`).join("")}</ul></div>`).join("") || `<p class="muted">אין טפסים. כתוב בבקשה איזה טופס הלקוח צריך.</p>`}
@@ -1045,11 +1047,12 @@ function showHelp() {
   <h4>4. משימות</h4><p>כל שורה היא משימה. בוחרים עובד מסוים או את כולם ותאריך. העובד מסמן כשסיים, ואתה רואה את השעה.</p>
   <h4>5. הדרכות בטיחות, נהלים ומסמכים</h4><p>לוחצים "הדרכה או נוהל". ב"הדרכת בטיחות" יש תבניות מוכנות לפתיחה: עבודה בחום, עבודה בגובה, הרמת משאות, ריסוס וחומרים מסוכנים וציוד מגן אישי. לוחצים על תבנית, מתקנים לפי העסק ומפרסמים. כל עובד מקבל את ההדרכה בשפה שלו, רואה אותה בראש המסך הראשי עד שהוא חותם "קראתי והבנתי", ומקבל התראה לטלפון. בעמוד המסמך רואים מי חתם ומתי, ואפשר להדפיס דוח. התבניות הן נקודת התחלה בלבד, ויש להתאים אותן להנחיות הממונה על הבטיחות.</p>
   <h4>6. נוכחות ודוח חודשי</h4><p>העובד מחתים "התחלת עבודה" ו"סיום עבודה" בטלפון, והמיקום נשמר. במסך "נוכחות" רואים שעות לפי יום, את המיקום על המפה, ואפשר לייצא לאקסל. "דוח חודשי" מפיק דף מסודר לכל עובד: ימי עבודה, כניסה ויציאה בכל יום, סך השעות, משימות שבוצעו והדרכות שנחתמו, עם מקום לחתימת העובד והמנהל. בוחרים חודש ועובד, או את כל העובדים, והדוח נפתח להדפסה. כדי לשמור כ־PDF בוחרים במסך ההדפסה "שמירה כ־PDF".</p>
+  <h4>תפעול: מסמכים, משמרות, חופשות, תקלות ושלטים</h4><p><b>מסמכים:</b> רושמים עד מתי הויזה, הדרכון או הביטוח בתוקף. מי שהתוקף שלו נגמר בתוך 30 יום מופיע במסך הראשי, ולחיצה על "תזכורת" שולחת לעובד הודעה בשפה שלו. התזכורת לא נשלחת לבד.</p><p><b>משמרות:</b> לוחצים על משבצת כדי להחליף בין בוקר, ערב, לילה וחופש, ואז "שליחה לעובדים". רק מי שהסידור שלו השתנה מקבל הודעה.</p><p><b>חופשות:</b> העובד מבקש מהמסך הראשי שלו, ואתה מאשר או דוחה. חופשה שאושרה מופיעה בסידור.</p><p><b>תקלות:</b> העובד כותב בשפה שלו ויכול לצרף תמונה ולסמן שיש סכנה לאנשים. כשמסמנים שהתקלה טופלה, הוא מקבל הודעה.</p><p><b>שלטים:</b> כותבים בעברית, בוחרים שפות, מתקנים את התרגום אם צריך ומדפיסים.</p>
   <h4>סיכום שבועי</h4><p>בתחילת כל שבוע, בפעם הראשונה שנכנסים, נפתח סיכום של שבעת הימים האחרונים: לכל עובד כמה ימים עבד, כמה הודעות לא קרא וכמה חתימות חסרות. אפשר לפתוח אותו בכל זמן בכפתור "סיכום שבועי" במסך הראשי.</p>
   <h4>העובד לא הבין</h4><p>ליד כל הודעה אצל העובד יש כפתור "לא הבנתי". כשהוא לוחץ, מופיעה אצלך בשיחה הודעה שהוא לא הבין, עם כפתור "ניסוח פשוט יותר". הניסוח הפשוט נכתב בתיבה, ואתה מתקן אם צריך ושולח.</p>
   <h4>הקראה לעובד</h4><p>ליד כל הודעה ובכל הדרכה יש לעובד כפתור הקראה בקול בשפה שלו. זה עוזר לעובדים שקשה להם לקרוא. בשפות שאין להן קול בטלפון של העובד, ההקראה לא תעבוד.</p>
   <h4>תיקון תרגום ומילון העסק</h4><p>בשיחה, תחת "התרגום שנשלח", יש "התרגום לא נכון? תיקון". כותבים את המילה ומה הכוונה. המונח נשמר במילון העסק, וכל ההודעות מתורגמות לפיו מעכשיו. ההודעה עצמה מתורגמת מחדש. את המילון רואים ב"הגדרות".</p>
-  <h4>מה התעדכן</h4><p>קול חלש מוגבר לבד בהקלטות ובמתמלל. המתמלל לא חוזר על מילים, ולא מוחק מה שנאמר לפני הפסקה. הקלטות ותרגומים נבדקים, ומה שחזר בשפה לא נכונה מתורגם שוב. בנוכחות, משמרת שעוברת את חצות נספרת במלואה ביום שבו התחילה, וכניסה בלי יציאה מסומנת "חסרה יציאה". קריאת חירום וכניסה לעבודה נשלחות גם כשהטלפון לא נותן מיקום. כשחסר פרט, המערכת אומרת מה חסר, ואחרי תקלה אפשר ללחוץ שוב.</p>
+  <h4>מה התעדכן</h4><p>קול חלש מוגבר לבד בהקלטות ובמתמלל. המתמלל לא חוזר על מילים, ולא מוחק מה שנאמר לפני הפסקה. הקלטות ותרגומים נבדקים, ומה שחזר בשפה לא נכונה מתורגם שוב. בנוכחות, משמרת שעוברת את חצות נספרת במלואה ביום שבו התחילה, וכניסה בלי יציאה מסומנת "חסרה יציאה". קריאת חירום וכניסה לעבודה נשלחות גם כשהטלפון לא נותן מיקום. כשחסר פרט, המערכת אומרת מה חסר, ואחרי תקלה אפשר ללחוץ שוב. נוסף מסך "תפעול": תוקף ויזות ומסמכים, סידור משמרות, בקשות חופשה, דיווח תקלות ושלטים דו־לשוניים.</p>
   <h4>מתמלל</h4><p>בשיחה עם עובד, ליד כפתור ההקלטה, וגם ב"הודעה לכל העובדים", יש כפתור מתמלל. לוחצים ומדברים בעברית: המילים נכתבות בתיבה תוך כדי דיבור, ולחיצה נוספת עוצרת. המתמלל מקשיב לעברית בלבד. אפשר לתקן ורק אז לשלוח, והעובד מקבל אותו מתורגם. גם לעובד יש כפתור כזה בשפה שלו.</p>
   <h4>7. קריאת חירום</h4><p>לעובד יש כפתור חירום. כשהוא לוחץ עליו, מופיע אצלך פס אדום עם צליל, שם העובד, המיקום וכפתור חיוג, וגם התראה לטלפון.</p>
   <h4>התראות לטלפון</h4><p>במסך "הגדרות" לוחצים "הפעלת התראות במכשיר הזה" ומאשרים. מעכשיו כל הודעה מעובד, הודעה קולית או קריאת חירום מקפיצה התראה, גם כשהמערכת סגורה, ותוכן ההודעה כבר מתורגם לעברית. צריך להפעיל בכל מכשיר בנפרד: בטלפון ובמחשב. העובד מקבל במסך הראשי כפתור "הפעלת התראות", ואז מקבל התראה על כל הודעה, משימה או הדרכה חדשה בשפה שלו. באייפון ההתראות עובדות רק אחרי "הוספה למסך הבית".</p>
@@ -1195,6 +1198,156 @@ WV_.forms = async (v) => {
         if (miss) return toast(t("required"), true); $("#fs", o).disabled = true;
         try { await rpc("wt_form_submit", { fid: f.id, ans }); close(); toast(t("sentOk")); wRender(true); } catch (e) { toast(errW(e), true); $("#fs", o).disabled = false; } }; }); });
 };
+
+/* ======================================================================
+   תפעול: תוקף מסמכים, משמרות, חופשות, תקלות ושלטים
+   כל רישום הוא הודעה ב-wt_posts עם meta.ops, ולכן אין צורך בטבלאות חדשות.
+   רישום של מנהל נקרא רק מהודעות מנהל, ובקשה של עובד רק מהודעות עובד.
+   ====================================================================== */
+const YMD = x => /^\d{4}-\d\d-\d\d$/.test(x || "") ? x : "";
+const HM = x => /^\d\d:\d\d$/.test(x || "") ? x : "";
+const addDays = (ymd, n) => { const d = dayStart(ymd); d.setDate(d.getDate() + n); return dayOf(d); };
+const daysTo = ymd => Math.round((dayStart(ymd) - dayStart(today())) / 864e5);
+const dmy = x => YMD(x) ? x.split("-").reverse().join(".") : "";
+const sunday = (ymd = today()) => addDays(ymd, -dayStart(ymd).getDay());
+const EXP_T = ["ויזה", "דרכון", "היתר עבודה", "ביטוח רפואי", "רישיון נהיגה", "הסמכה מקצועית"];
+const SH = [["m", "בוקר", "07:00", "15:00"], ["e", "ערב", "15:00", "23:00"], ["n", "לילה", "23:00", "07:00"]];
+const DAYS_HE = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+const OPS_SUB = [["exp", "מסמכים"], ["shift", "משמרות"], ["leave", "חופשות"], ["fault", "תקלות"], ["sign", "שלטים"]];
+
+async function opsLoad() {
+  const q = () => sb.from("wt_posts").select("id,worker_id,text,src_lang,translations,from_worker,created_at,meta").eq("company_id", M.co.id);
+  const since = new Date(Date.now() - 864e5 * 120).toISOString();
+  const [ex, rest] = await Promise.all([
+    q().eq("from_worker", false).in("meta->>ops", ["exp", "expoff", "rem"]).order("created_at", { ascending: false }).then(ok),
+    q().in("meta->>ops", ["shift", "leave", "leaveans", "fault", "faultans"]).gte("created_at", since).order("created_at", { ascending: false }).then(ok)]);
+  const mine = w => M.workers.some(x => x.id === w), exp = {}, rem = {}, shift = {}, ans = {};
+  ex.forEach(p => { const m = p.meta, k = p.worker_id + "|" + m.t; if (!mine(p.worker_id)) return; if (m.ops === "rem") rem[k] ||= p.created_at; else exp[k] ||= p; });
+  rest.forEach(p => { const m = p.meta; if (p.from_worker) return; if (m.ops === "shift") shift[p.worker_id + "|" + m.w] ||= m.d; if (/ans$/.test(m.ops)) ans[m.re] ||= m; });
+  const act = id => wById(id)?.active;
+  return { shift,
+    exp: Object.entries(exp).filter(([, p]) => p.meta.ops === "exp" && YMD(p.meta.d) && act(p.worker_id)).map(([k, p]) => ({ k, w: p.worker_id, t: p.meta.t, d: p.meta.d, rem: rem[k] && rem[k] > p.created_at ? rem[k] : "" })).sort((a, b) => a.d.localeCompare(b.d)),
+    leave: rest.filter(p => p.from_worker && p.meta.ops === "leave" && YMD(p.meta.from) && YMD(p.meta.to) && mine(p.worker_id)).map(p => ({ ...p, st: ans[p.id]?.st || "" })),
+    fault: rest.filter(p => p.from_worker && p.meta.ops === "fault" && mine(p.worker_id)).map(p => ({ ...p, st: ans[p.id]?.st || "" })) };
+}
+// הודעה לעובד עם רישום. extra(lang) מוסיף שורות שלא עוברות תרגום אוטומטי, כמו תאריכים ושעות
+async function opsPost(wid, text, meta, tr, extra) {
+  const l = wById(wid)?.lang || "en"; tr ||= await trTo(text, [l]);
+  const translations = tr[l] ? { [l]: tr[l] + (extra ? "\n" + extra(l) : "") } : {};
+  const r = ok(await sb.from("wt_posts").insert({ company_id: M.co.id, worker_id: wid, kind: "msg", text: text + (extra ? "\n" + extra("he") : ""), src_lang: "he", translations, meta, author: M.me.id, author_name: M.myName }).select("id").single());
+  ping("post", r.id);
+}
+const opsGo = async (b, fn, done) => { if (b.disabled) return; const h = b.innerHTML; b.disabled = true; b.innerHTML = `<span class="sp"></span>`; try { const r = await fn(); if (r !== false) { if (done) toast(done); mgrRender(true); return; } } catch (e) { toast(errHe(e), true); } b.disabled = false; b.innerHTML = h; };
+const opsHe = p => p.translations?.he || (p.src_lang === "he" ? p.text : "");
+
+VIEWS.ops = async v => {
+  const sub = OPS_SUB.some(x => x[0] === M.opsSub) ? M.opsSub : "exp"; M.opsSub = sub; const o = await opsLoad();
+  const n = { exp: o.exp.filter(x => daysTo(x.d) <= 30).length, leave: o.leave.filter(x => !x.st).length, fault: o.fault.filter(x => !x.st).length };
+  v.innerHTML = `<div class="seg wrap">${OPS_SUB.map(([k, l]) => `<button data-os="${k}" class="${k === sub ? "on" : ""}">${l}${n[k] ? ` <span class="badge">${n[k]}</span>` : ""}</button>`).join("")}</div><div id="opv"></div>`;
+  $$("[data-os]", v).forEach(b => b.onclick = () => { M.opsSub = b.dataset.os; mgrRender(); });
+  OPV[sub]($("#opv", v), o);
+};
+const OPV = {};
+const wOpts = () => M.workers.filter(w => w.active).map(w => `<option value="${w.id}">${esc(w.name)}</option>`).join("");
+const noW = v => { if (M.workers.some(w => w.active)) return false; v.innerHTML = `<section class="panel">${empty("users", "קודם מוסיפים עובד במסך העובדים.")}</section>`; return true; };
+
+OPV.exp = (v, o) => { if (noW(v)) return;
+  v.innerHTML = `<section class="panel"><div class="ph"><h2>תוקף ויזות ומסמכים</h2></div>${o.exp.length ? `<div class="list">${o.exp.map((x, i) => { const n = daysTo(x.d), c = n < 0 ? "bad" : n <= 30 ? "wait" : "on";
+      return `<div class="li static opr"><div class="lt"><b>${esc(wById(x.w)?.name)} · ${esc(x.t)}</b><small>בתוקף עד ${dmy(x.d)}${x.rem ? ` · נשלחה תזכורת ב־${fmtD(x.rem)}` : ""}</small></div><span class="pill ${c}">${n < 0 ? `פג לפני ${-n} ימים` : n === 0 ? "פג היום" : `עוד ${n} ימים`}</span>
+        <button class="btn sm" data-rem="${i}">${I("bell")} תזכורת</button><button class="btn icon ghost" data-off="${i}" title="הסרה">${I("trash")}</button></div>`; }).join("")}</div>` : empty("calendar", "עוד לא נרשמו תאריכי תוקף.")}</section>
+    <section class="panel"><div class="ph"><h2>רישום מסמך</h2></div><div class="pb"><div class="row2"><label>עובד<select id="xw">${wOpts()}</select></label><label>סוג המסמך<select id="xt">${EXP_T.map(t => `<option>${t}</option>`).join("")}</select></label></div>
+      <label>בתוקף עד<input type="date" id="xd"></label><p class="muted">העובד מקבל הודעה עם התאריך בשפה שלו. רישום חדש של אותו מסמך מחליף את הקודם. לא רושמים כאן מספרי דרכון או ויזה.</p><button class="btn pri" id="xs">שמירה</button></div></section>`;
+  $("#xs").onclick = e => opsGo(e.currentTarget, async () => { const d = YMD($("#xd").value), t = $("#xt").value; if (!d) { toast("יש לבחור תאריך", true); return false; }
+    await opsPost($("#xw").value, `רשמנו במערכת את התאריך האחרון שבו המסמך בתוקף. סוג המסמך: ${t}.`, { ops: "exp", t, d }, null, () => dmy(d)); }, "המסמך נרשם");
+  $$("[data-rem]", v).forEach(b => b.onclick = () => opsGo(b, () => { const x = o.exp[+b.dataset.rem], past = daysTo(x.d) < 0;
+    return opsPost(x.w, past ? `תזכורת: התוקף של המסמך הסתיים. סוג המסמך: ${x.t}. יש לפנות למנהל היום.` : `תזכורת: התוקף של המסמך עומד להסתיים. סוג המסמך: ${x.t}. יש להביא למנהל את המסמכים לחידוש.`, { ops: "rem", t: x.t }, null, () => dmy(x.d)); }, "התזכורת נשלחה"));
+  $$("[data-off]", v).forEach(b => b.onclick = () => { const x = o.exp[+b.dataset.off]; sheet("הסרת רישום", `<p>להסיר את הרישום של ${esc(x.t)} של ${esc(wById(x.w)?.name)}? העובד יקבל הודעה קצרה על כך.</p><button class="btn danger" id="yo">הסרה</button>`, (s, close) => {
+    $("#yo", s).onclick = async () => { $("#yo", s).disabled = true; try { await opsPost(x.w, `התאריך שנרשם למסמך הוסר מהמערכת. סוג המסמך: ${x.t}.`, { ops: "expoff", t: x.t }); close(); mgrRender(true); } catch (e) { toast(errHe(e), true); $("#yo", s).disabled = false; } }; }); });
+};
+
+/* ---- משמרות: ימים d[0..6] = "" | "off" | {k,a,b} ---- */
+const shHours = () => { const h = ls.get("wt_sh_" + M.co.id, {}); return Object.fromEntries(SH.map(([k, n, a, b]) => [k, { n, a: HM(h[k]?.a) || a, b: HM(h[k]?.b) || b }])); };
+const shLines = (d, w) => l => d.map((x, i) => x && x !== "off" && HM(x.a) && HM(x.b) ? `${dayStart(addDays(w, i)).toLocaleDateString(l === "he" ? "he-IL" : l, { weekday: "long", day: "numeric", month: "numeric" })}: ${x.a}–${x.b}` : "").filter(Boolean).join("\n");
+function shRest(a, b) { // מנוחה בשעות בין סוף משמרת לתחילת המשמרת של היום הבא
+  if (!a?.a || !b?.a) return 99; const m = x => +x.slice(0, 2) * 60 + +x.slice(3); const end = m(a.b) + (m(a.b) <= m(a.a) ? 1440 : 0); return (1440 + m(b.a) - end) / 60; }
+OPV.shift = (v, o) => { if (noW(v)) return;
+  const w = M.opsWeek ||= addDays(sunday(), new Date().getDay() >= 4 ? 7 : 0), H = shHours(), D = (M.opsDraft ||= {})[w] ||= {}, ws = M.workers.filter(x => x.active);
+  const pub = id => o.shift[id + "|" + w] || Array(7).fill(""), row = id => D[id] || pub(id), away = (id, i) => o.leave.some(x => x.st === "ok" && x.worker_id === id && x.meta.from <= addDays(w, i) && x.meta.to >= addDays(w, i));
+  const prev = id => (o.shift[id + "|" + addDays(w, -7)] || [])[6], dirty = () => ws.filter(x => D[x.id] && JSON.stringify(D[x.id]) !== JSON.stringify(pub(x.id)));
+  const cell = (x, i) => { const s = row(x.id)[i], lv = away(x.id, i), tight = shRest(i ? row(x.id)[i - 1] : prev(x.id), s) < 8, name = s === "off" ? "חופש" : s ? H[s.k]?.n || "משמרת" : "";
+    return `<td class="${lv ? "s-lv" : s === "off" ? "s-off" : s ? "s-" + esc(s.k) : ""} ${tight || (lv && s?.a) ? "s-bad" : ""}"><button data-c="${x.id}|${i}" aria-label="${esc(x.name)}, יום ${DAYS_HE[i]}: ${name || (lv ? "חופשה מאושרת" : "ריק")}">${lv && !s ? "חופשה" : name || "·"}${s?.a ? `<small>${esc(s.a)}</small>` : ""}</button></td>`; };
+  v.innerHTML = `<section class="panel"><div class="ph"><button class="btn icon ghost" id="wp" title="שבוע קודם">${I("back")}</button><h2>${dmy(w).slice(0, 5)} עד ${dmy(addDays(w, 6))}</h2><button class="btn icon ghost flip" id="wn" title="שבוע הבא">${I("back")}</button></div>
+    <div class="scroll-x"><table class="shg"><thead><tr><th>עובד</th>${DAYS_HE.map((d, i) => `<th>${d}<small>${dmy(addDays(w, i)).slice(0, 5)}</small></th>`).join("")}</tr></thead><tbody>${ws.map(x => `<tr><th>${esc(x.name)}${dirty().includes(x) ? `<small class="nw">לא נשלח</small>` : ""}</th>${DAYS_HE.map((_, i) => cell(x, i)).join("")}</tr>`).join("")}</tbody></table></div>
+    <div class="pb"><p class="muted">לוחצים על משבצת כדי להחליף: בוקר, ערב, לילה, חופש, ריק. מסגרת אדומה: פחות מ־8 שעות בין משמרות, או משמרת בזמן חופשה מאושרת.</p>
+      <div class="sfoot"><button class="btn pri" id="sp" ${dirty().length ? "" : "disabled"}>שליחה לעובדים (${dirty().length})</button><button class="btn" id="cp">${I("copy")} העתקה מהשבוע הקודם</button></div></div></section>
+    <section class="panel"><div class="ph"><h2>שעות המשמרות</h2></div><div class="pb">${SH.map(([k, n]) => `<div class="remrow"><b>${n}</b><span class="hrs"><input type="time" data-h="${k}|a" value="${H[k].a}" aria-label="תחילת משמרת ${n}"> עד <input type="time" data-h="${k}|b" value="${H[k].b}" aria-label="סיום משמרת ${n}"></span></div>`).join("")}<p class="muted">השעות נשמרות במכשיר הזה, וחלות על משבצות שממלאים מעכשיו.</p></div></section>`;
+  const x0 = $(".scroll-x", v), again = () => { const l = x0.scrollLeft, y = $(".main")?.scrollTop; OPV.shift(v, o); $(".scroll-x", v).scrollLeft = l; if ($(".main")) $(".main").scrollTop = y; };
+  $("#wp").onclick = () => { M.opsWeek = addDays(w, -7); again(); }; $("#wn").onclick = () => { M.opsWeek = addDays(w, 7); again(); };
+  $$("[data-c]", v).forEach(b => b.onclick = () => { const [id, i] = b.dataset.c.split("|"), r = [...row(id)], ord = ["", "m", "e", "n", "off"], c = r[i] === "off" ? "off" : r[i]?.k || "", nx = ord[(ord.indexOf(c) + 1) % 5];
+    r[i] = nx && nx !== "off" ? { k: nx, a: H[nx].a, b: H[nx].b } : nx; D[id] = r; again(); $(`[data-c="${b.dataset.c}"]`, v)?.focus({ preventScroll: true }); });
+  $("#cp").onclick = () => { let n = 0; ws.forEach(x => { const p = o.shift[x.id + "|" + addDays(w, -7)]; if (p) { D[x.id] = [...p]; n++; } }); toast(n ? "הועתק. אפשר לתקן ואז לשלוח" : "אין סידור שנשלח בשבוע הקודם", !n); if (n) again(); };
+  $$("[data-h]", v).forEach(e => e.onchange = () => { const h = ls.get("wt_sh_" + M.co.id, {}), [k, f] = e.dataset.h.split("|"); if (!HM(e.value)) return; h[k] = { ...H[k], ...h[k], [f]: e.value }; H[k][f] = e.value; ls.set("wt_sh_" + M.co.id, h); toast("נשמר"); });
+  $("#sp").onclick = e => opsGo(e.currentTarget, async () => { const L = dirty(), text = "סידור העבודה השבועי שלך מעודכן. אלה ימי העבודה והשעות:", tr = await trTo(text, L.map(x => x.lang));
+    for (const x of L) { const d = D[x.id]; await opsPost(x.id, text, { ops: "shift", w, d }, tr, shLines(d, w)); delete D[x.id]; } }, "הסידור נשלח לעובדים");
+};
+
+OPV.leave = (v, o) => {
+  v.innerHTML = `<section class="panel"><div class="ph"><h2>בקשות חופשה</h2></div>${o.leave.length ? `<div class="list">${o.leave.map((p, i) => `<div class="li static opr"><div class="lt"><b>${esc(wById(p.worker_id)?.name)} · ${dmy(p.meta.from)}${p.meta.to !== p.meta.from ? " עד " + dmy(p.meta.to) : ""}</b><small class="full" data-t="${p.id}">${p.meta.why ? esc(opsHe(p) || "מתרגם…") : "בלי הסבר"}</small></div>
+      ${p.st ? `<span class="pill ${p.st === "ok" ? "on" : "bad"}">${p.st === "ok" ? "אושר" : "נדחה"}</span>` : `<button class="btn sm pri" data-y="${i}">אישור</button><button class="btn sm" data-n="${i}">דחייה</button>`}</div>`).join("")}</div>` : empty("calendar", "אין בקשות. העובד שולח בקשה מהמסך הראשי שלו, בשפה שלו.")}</section>`;
+  const go = (b, i, y) => opsGo(b, () => { const p = o.leave[i]; return opsPost(p.worker_id, y ? "בקשת החופשה שלך אושרה. התאריכים:" : "בקשת החופשה שלך לא אושרה. אפשר לדבר על זה עם המנהל. התאריכים:", { ops: "leaveans", re: p.id, st: y ? "ok" : "no" }, null, () => dmy(p.meta.from) + " – " + dmy(p.meta.to)); }, "התשובה נשלחה לעובד");
+  $$("[data-y]", v).forEach(b => b.onclick = () => go(b, +b.dataset.y, 1)); $$("[data-n]", v).forEach(b => b.onclick = () => go(b, +b.dataset.n, 0)); opsTr(v, o.leave.filter(p => p.meta.why));
+};
+OPV.fault = (v, o) => { const L = o.fault.slice().sort((a, b) => !!a.st - !!b.st || !!b.meta.danger - !!a.meta.danger);
+  v.innerHTML = `<section class="panel"><div class="ph"><h2>תקלות מהשטח</h2></div>${L.length ? `<div class="list">${L.map((p, i) => `<div class="li static opr">${safeUrl(p.meta.img) ? `<a class="fimg" href="${esc(safeUrl(p.meta.img))}" target="_blank" rel="noopener"><img src="${esc(safeUrl(p.meta.img))}" alt="תמונת התקלה" loading="lazy"></a>` : ""}<div class="lt"><b class="full" data-t="${p.id}">${esc(opsHe(p) || "מתרגם…")}</b><small>${esc(wById(p.worker_id)?.name)} · ${fmtD(p.created_at)} ${fmtT(p.created_at)}</small></div>
+      ${p.meta.danger && !p.st ? `<span class="pill bad">${I("alert")} סכנה לאנשים</span>` : ""}${p.st ? `<span class="pill on">טופלה</span>` : `<button class="btn sm pri" data-fx="${i}">סימון כטופלה</button>`}</div>`).join("")}</div>` : empty("alert", "אין תקלות. העובד מדווח מהמסך הראשי שלו, עם תמונה אם צריך.")}</section>`;
+  $$("[data-fx]", v).forEach(b => b.onclick = () => opsGo(b, () => { const p = L[+b.dataset.fx]; return opsPost(p.worker_id, "התקלה שדיווחת עליה טופלה. תודה על הדיווח.", { ops: "faultans", re: p.id, st: "done" }); }, "העובד קיבל הודעה שהתקלה טופלה")); opsTr(v, L);
+};
+// תרגום לעברית של מה שהעובד כתב, ושמירה כדי לא לתרגם שוב
+async function opsTr(v, L) { const work = M.work ||= new Set();
+  for (const p of L) { if (opsHe(p) || !p.text || work.has(p.id)) continue; work.add(p.id); const box = () => $(`[data-t="${p.id}"]`, v);
+    try { const r = await aiTr({ text: p.text, targets: ["he"], src_hint: p.src_lang || wById(p.worker_id)?.lang, glossary: gloss() }), he = r?.translations?.he; if (!he) throw 0; p.translations = { ...(p.translations || {}), he }; if (box()) box().textContent = he;
+      await sb.from("wt_posts").update({ translations: p.translations }).eq("id", p.id); } catch { if (box()) box().textContent = p.text; } finally { work.delete(p.id); } } }
+
+/* ---- שלטים ---- */
+const SIGN_T = { warn: ["אזהרה", "#ffd100", "#111"], ban: ["איסור", "#c8102e", "#fff"], must: ["חובה", "#0050a0", "#fff"], info: ["מידע", "#00703c", "#fff"] };
+const SIGN_X = ["זהירות, רצפה רטובה", "חובה לחבוש קסדה", "הכניסה אסורה", "אין לגעת במכונה בזמן פעולה", "מים לשתייה"];
+const signCss = `.sg{display:flex;flex-direction:column;border:14px solid var(--c);background:#fff;color:#111;text-align:center;font-family:Heebo,Arial,sans-serif}.sg header{background:var(--c);color:var(--f);font-weight:800;font-size:1.5em;padding:.35em}.sg div{padding:.5em .6em;font-weight:800;line-height:1.25;overflow-wrap:anywhere}.sg div+div{border-top:3px solid var(--c)}.sg .he{font-size:1.35em}`;
+const signHtml = s => `<div class="sg" style="--c:${SIGN_T[s.k][1]};--f:${SIGN_T[s.k][2]}"><header>${SIGN_T[s.k][0]}</header><div class="he" dir="rtl">${esc(s.he)}</div>${s.l.filter(x => x[1].trim()).map(([l, x]) => `<div lang="${esc(l)}" dir="${RTL.includes(l) ? "rtl" : "ltr"}">${esc(x)}</div>`).join("")}</div>`;
+OPV.sign = v => { const s = M.sign, ls0 = actLangs().filter(l => l !== "he"), langs = ls0.length ? ls0 : ["en"];
+  v.innerHTML = `<style>${signCss}</style><div class="cols"><section class="panel"><div class="ph"><h2>שלט חדש</h2></div><div class="pb"><label>מה כתוב בשלט<input id="gt" maxlength="90" list="gx" value="${esc(s?.he || "")}" placeholder="${SIGN_X[0]}"><datalist id="gx">${SIGN_X.map(x => `<option value="${x}">`).join("")}</datalist></label>
+      <label>סוג השלט<select id="gk">${Object.entries(SIGN_T).map(([k, x]) => `<option value="${k}" ${k === s?.k ? "selected" : ""}>${x[0]}</option>`).join("")}</select></label>
+      <div class="gl">${langs.map(l => `<label class="chk"><input type="checkbox" data-gl="${l}" checked> ${esc(langName(l))}</label>`).join("")}</div><button class="btn pri" id="gg">יצירת שלט</button><p class="muted">השלט הוא עזר להסברה. שלטי בטיחות שהחוק מחייב צריכים להיות תקניים.</p></div></section>
+    <section class="panel"><div class="ph"><h2>השלט</h2>${s ? `<button class="btn sm" id="gp">${I("print")} הדפסה</button>` : ""}</div><div class="pb">${s ? `<div id="gv" class="gv">${signHtml(s)}</div><h4>תיקון התרגום לפני ההדפסה</h4>${s.l.map(([l, x], i) => `<label>${esc(langName(l))}<input data-ge="${i}" dir="auto" value="${esc(x)}"></label>`).join("")}` : empty("form", "כותבים את הטקסט ובוחרים שפות. השלט יופיע כאן.")}</div></section></div>`;
+  $("#gg").onclick = e => opsGo(e.currentTarget, async () => { const he = $("#gt").value.trim(), L = $$("[data-gl]", v).filter(x => x.checked).map(x => x.dataset.gl); if (!he || !L.length) { toast("יש לכתוב טקסט ולבחור שפה", true); return false; }
+    const k = $("#gk").value, tr = await trTo(he, L); if (!L.some(l => tr[l])) return false; M.sign = { he, k, l: L.map(l => [l, tr[l] || ""]) }; const miss = L.filter(l => !tr[l]); if (miss.length) toast("חסר תרגום ל: " + miss.map(langName).join(", "), true); });
+  $$("[data-ge]", v).forEach(e => e.oninput = () => { s.l[+e.dataset.ge][1] = e.value; $("#gv").innerHTML = signHtml(s); });
+  if (s) $("#gp").onclick = () => { const w = window.open("", "_blank"); if (!w) return toast("הדפדפן חסם את חלון ההדפסה. יש לאשר חלונות קופצים לאתר", true);
+    w.document.write(`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><title>שלט</title><style>@page{size:A4 landscape;margin:10mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}body{margin:0;font-size:${s.l.length > 3 ? 30 : 42}px}${signCss}.sg{min-height:180mm}.sg div{flex:1;display:grid;place-items:center}</style><body>${signHtml(s)}<script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); };
+};
+
+// שורת סיכום במסך הראשי של המנהל
+{ const home0 = VIEWS.home; VIEWS.home = async v => { await home0(v); if (!modOn(M.cfg, "ops")) return; try { const o = await opsLoad(); if (M.view !== "home" || !v.isConnected) return;
+    const L = [["exp", o.exp.filter(x => daysTo(x.d) <= 30).length, "מסמכים שפגו או יפוגו בתוך 30 יום"], ["leave", o.leave.filter(x => !x.st).length, "בקשות חופשה שמחכות לתשובה"], ["fault", o.fault.filter(x => !x.st).length, "תקלות פתוחות"]].filter(x => x[1]); if (!L.length) return;
+    const d = document.createElement("section"); d.className = "panel"; d.innerHTML = `<div class="ph"><h2>מחכה לטיפול</h2></div><div class="list">${L.map(([k, n, t]) => `<button class="li" data-og="${k}"><span class="badge">${n}</span><div class="lt"><b>${t}</b></div>${I("chev")}</button>`).join("")}</div>`;
+    $(".kpis", v).after(d); $$("[data-og]", d).forEach(b => b.onclick = () => { M.view = "ops"; M.opsSub = b.dataset.og; mgrRender(); }); } catch (e) { console.warn("ops", e); } }; }
+
+/* ---- אצל העובד ---- */
+{ const home1 = WV_.home; WV_.home = (v, f) => { const r = home1(v, f); if (!modOn(K.cfg || {}, "ops")) return r; const P = f.posts.filter(p => !p.from_worker && p.meta?.ops).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)), dt = (x, o) => dayStart(x).toLocaleDateString(wLang, o);
+    const wk = [sunday(), addDays(sunday(), 7)].map(w => P.find(p => p.meta.ops === "shift" && p.meta.w === w)).filter(Boolean), days = wk.flatMap(p => (p.meta.d || []).map((x, i) => [addDays(p.meta.w, i), x])).filter(([d, x]) => d >= today() && x);
+    const seen = new Set(), soon = P.filter(p => /^exp/.test(p.meta.ops) && !seen.has(p.meta.t) && seen.add(p.meta.t)).filter(p => p.meta.ops === "exp" && YMD(p.meta.d) && daysTo(p.meta.d) <= 60);
+    const d = document.createElement("div"); d.innerHTML = `${soon.map(p => `<div class="ann safe"><span>${I("calendar")}</span><div><b>${esc(t(daysTo(p.meta.d) < 0 ? "expired" : "validTo"))}: ${esc(dt(p.meta.d, { day: "numeric", month: "long", year: "numeric" }))}</b><p dir="auto">${esc(trOf(p).split("\n")[0])}</p></div></div>`).join("")}
+      ${days.length ? `<section class="panel"><div class="ph"><h2>${esc(t("myShifts"))}</h2></div><div class="list">${days.map(([d, x]) => `<div class="li static"><div class="lt"><b>${esc(dt(d, { weekday: "long", day: "numeric", month: "numeric" }))}</b></div>${x === "off" ? `<span class="pill">${esc(t("dayOff"))}</span>` : `<b class="num" dir="ltr">${esc(HM(x.a))} – ${esc(HM(x.b))}</b>`}</div>`).join("")}</div></section>` : ""}
+      <div class="wops"><button class="btn big" id="wlv">${I("calendar")} ${esc(t("leave"))}</button><button class="btn big" id="wft">${I("alert")} ${esc(t("fault"))}</button></div>`;
+    const c = $(".clock", v); c ? c.after(d) : v.prepend(d); $("#wlv").onclick = leaveSheet; $("#wft").onclick = faultSheet; return r; }; }
+const opsSend = async (txt, trs, m) => { const id = await rpc("wt_send", { txt, slang: wLang, trs, k: "msg", m }); ping("post", id); await loadFeed(); wRender(); };
+function leaveSheet() { sheet(esc(t("leave")), `<div class="row2"><label>${esc(t("fromDay"))}<input type="date" id="la" min="${today()}"></label><label>${esc(t("toDay"))}<input type="date" id="lb" min="${today()}"></label></div><label>${esc(t("why"))}<textarea id="lw" rows="3" dir="auto"></textarea></label><button class="btn pri big wide" id="ls">${esc(t("send"))}</button>`, (o, close) => {
+  $("#la", o).onchange = () => { $("#lb", o).min = $("#la", o).value; if (!$("#lb", o).value || $("#lb", o).value < $("#la", o).value) $("#lb", o).value = $("#la", o).value; };
+  $("#ls", o).onclick = async () => { const from = YMD($("#la", o).value), to = YMD($("#lb", o).value) || from, why = $("#lw", o).value.trim(); if (!from || to < from) return toast(t("required"), true); $("#ls", o).disabled = true;
+    try { await opsSend(why || `${t("leave")}: ${dmy(from)} – ${dmy(to)}`, why ? {} : { he: `בקשת חופשה: ${dmy(from)} – ${dmy(to)}` }, { ops: "leave", from, to, why: !!why }); close(); toast(t("sentOk")); } catch (e) { toast(errW(e), true); $("#ls", o).disabled = false; } }; }); }
+async function toJpg(file) { const b = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(b.width, b.height)), c = document.createElement("canvas"); c.width = b.width * k; c.height = b.height * k; c.getContext("2d").drawImage(b, 0, 0, c.width, c.height); return new Promise((r, j) => c.toBlob(x => x ? r(x) : j(new Error("image")), "image/jpeg", .82)); }
+function faultSheet() { sheet(esc(t("fault")), `<label>${esc(t("faultWhat"))}<textarea id="ft" rows="4" dir="auto"></textarea></label><label class="chk"><input type="checkbox" id="fd"> ${esc(t("danger"))}</label><label>${esc(t("photoOpt"))}<input type="file" id="fp" accept="image/*"></label><button class="btn pri big wide" id="fs">${esc(t("send"))}</button>`, (o, close) => {
+  $("#fs", o).onclick = async () => { const txt = $("#ft", o).value.trim(), file = $("#fp", o).files[0]; if (!txt) return toast(t("required"), true); $("#fs", o).disabled = true;
+    try { const m = { ops: "fault", danger: $("#fd", o).checked }; if (file) m.img = await upMedia(await toJpg(file)); await opsSend(txt, {}, m); close(); toast(t("sentOk")); } catch (e) { toast(errW(e), true); $("#fs", o).disabled = false; } }; }); }
 
 /* ---------- שמות לכפתורי סמל ולתיבות, בשביל הקראת מסך ---------- */
 function nameAll() { const wk = !!$(".wapp,.wjoin"), n0 = (h, w) => wk ? t(w) : h; $$("button,a,input,select,textarea").forEach(e => { if (e.dataset.named || e.title || e.getAttribute("aria-label")) return; e.dataset.named = 1; if ((e.innerText || "").trim() && !/SELECT|INPUT|TEXTAREA/.test(e.tagName)) return;
