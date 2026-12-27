@@ -328,7 +328,7 @@ async function boot() {
   const join = q.get("join"); const tok = ls.get("wt_tok");
   if (join && !tok) return workerJoin(join);
   if (tok && !q.has("mgr")) return workerApp(tok);
-  const { data } = await sb.auth.getSession();
+  const { data, error } = await sb.auth.getSession(); if (!data.session && error && isNet(String(error.message || error))) throw error; // בלי חיבור: לא מציגים מסך כניסה
   if (data.session && (q.has("reset") || location.hash.includes("type=recovery"))) return mgrLogin("newpw");
   if (data.session) { if (location.hash.includes("access_token")) history.replaceState(null, "", APP); return mgrStart(); }
   if (q.has("mgr")) return mgrLogin();
@@ -381,12 +381,12 @@ function mgrLogin(mode = "in") {
       if (mode === "reset") { ok(await sb.auth.resetPasswordForEmail(em, { redirectTo: APP + "?mgr&reset" })); toast("אם המייל רשום אצלנו, נשלח אליו קישור. אם לא הגיע, אפשר לפנות אלינו"); go.disabled = false; return; }
       if (mode === "newpw") { ok(await sb.auth.updateUser({ password: pw })); toast("הסיסמה נשמרה"); history.replaceState(null, "", APP); return mgrStart(); }
     } catch (e) { go.disabled = false; const m = String(e.message || "");
-      toast(/Invalid login/i.test(m) ? "המייל או הסיסמה שגויים" : /already registered|already exists/i.test(m) ? "המייל הזה כבר רשום. אפשר להיכנס, או ללחוץ \"שכחתי סיסמה\"" : /rate limit/i.test(m) ? "יותר מדי ניסיונות. כדאי לנסות שוב בעוד כמה דקות" : "הפעולה לא הצליחה: " + m, true); }
+      toast(/Invalid login/i.test(m) ? "המייל או הסיסמה שגויים" : /already registered|already exists/i.test(m) ? "המייל הזה כבר רשום. אפשר להיכנס, או ללחוץ \"שכחתי סיסמה\"" : /rate limit/i.test(m) ? "יותר מדי ניסיונות. כדאי לנסות שוב בעוד כמה דקות" : errHe(e), true); }
   };
 }
 async function mgrStart() {
   document.documentElement.dir = "rtl"; document.documentElement.lang = "he";
-  const { data: { user } } = await sb.auth.getUser(); if (!user) return mgrLogin(); M.me = user;
+  const { data: { user }, error: ue } = await sb.auth.getUser(); if (!user && ue && (isNet(String(ue.message || ue)) || ue.status >= 500)) throw ue; if (!user) return mgrLogin(); M.me = user;
   const mine = ok(await sb.from("wt_managers").select("company_id,name,role,wt_companies(id,name,mgr_code,plan,config,paid_until,rem,plan_max)").eq("user_id", user.id));
   if (!mine.length) return mgrSetup();
   const pick = ls.get("wt_co"); const row = mine.find(r => r.company_id === pick) || mine[0];
@@ -398,7 +398,7 @@ async function mgrStart() {
 async function mgrPush(say) {
   try { const r = await pushOn(sub => sb.from("wt_push").upsert({ endpoint: sub.endpoint, sub, company_id: M.co.id, user_id: M.me.id, worker_id: null, lang: "he" }).then(ok));
     if (say) toast({ ok: "ההתראות פעילות במכשיר הזה", denied: "הדפדפן לא אישר התראות. אפשר לאשר בהגדרות האתר בדפדפן", unsupported: "הדפדפן הזה אינו תומך בהתראות" }[r], r !== "ok"); if (say) mgrRender(true); }
-  catch (e) { if (say) toast("לא הצלחתי להפעיל התראות: " + e.message, true); }
+  catch (e) { if (say) console.warn(e), toast("לא הצלחתי להפעיל התראות. " + errHe(e), true); }
 }
 async function backfill() {
   const langs = actLangs().filter(l => l !== "he"); if (!langs.length) return;
@@ -716,7 +716,7 @@ async function weeklySheet() {
       <p class="muted" style="margin-top:10px">לחיצה על עובד פותחת את השיחה איתו.</p>`;
     const tgt = o0.querySelector(".muted")?.parentElement || box; tgt.innerHTML = html;
     $$("[data-w]", tgt).forEach(r => r.onclick = () => { o0.remove?.(); $(".ov")?.remove(); openChat(r.dataset.w); });
-  } catch (e) { toast(e.message || "לא הצלחתי לאסוף את הנתונים", true); }
+  } catch (e) { toast(errHe(e), true); }
 }
 // העובד לא הבין: מנסחים את ההודעה בעברית פשוטה יותר ושמים בתיבה, כדי שהמנהל יראה ויאשר לפני השליחה
 async function simplerFor(w, orig, btn) {
@@ -740,7 +740,7 @@ function fixTrSheet(w, p) {
         ok(await sb.from("wt_companies").update({ config: cfg }).eq("id", M.co.id)); M.cfg = cfg; M.co.config = cfg;
         const tr = await trTo(p.text, [w.lang || "en"]); if (tr[w.lang || "en"]) ok(await sb.from("wt_posts").update({ translations: { ...(p.translations || {}), ...tr } }).eq("id", p.id));
         close(); toast("המונח נשמר במילון העסק וההודעה תורגמה מחדש"); openChat(w.id, true); }
-      catch (e) { toast(e.message || "השמירה לא הצליחה", true); $("#gs", o).disabled = false; $("#gs", o).textContent = "שמירה ותרגום מחדש"; } }; });
+      catch (e) { toast(errHe(e), true); $("#gs", o).disabled = false; $("#gs", o).textContent = "שמירה ותרגום מחדש"; } }; });
 }
 async function mgrVoice(wid, blob) {
   const w = wById(wid); toast("מעבד את ההקלטה…");
@@ -1002,7 +1002,7 @@ async function translateCfg() {
 /* ---------- בונה: התאמה ללקוח בשפה חופשית ---------- */
 const MOD_NAMES = { broadcast: "הודעה לכולם", tasks: "משימות", docs: "נהלים ומסמכים", attendance: "נוכחות", ops: "תפעול", sos: "קריאת חירום", forms: "טפסים מותאמים" };
 const FT = { text: "טקסט חופשי", number: "מספר", yesno: "כן / לא", choice: "בחירה מרשימה", date: "תאריך" };
-VIEWS.builder = async v => { await builderView(v); if (M.admin) { const box = document.createElement("div"); v.prepend(box); try { await adminPanel(box); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; } } };
+VIEWS.builder = async v => { await builderView(v); if (M.admin) { const box = document.createElement("div"); v.prepend(box); try { await adminPanel(box); } catch (e) { box.innerHTML = `<p class="err">${esc(errHe(e))}</p>`; } } };
 async function builderView(v) {
   const draft = M.draft || JSON.parse(JSON.stringify({ ...M.cfg, i18n: undefined })); M.draft = draft; const mods = { ...Object.fromEntries(Object.keys(MOD_NAMES).map(k => [k, true])), ...(draft.modules || {}) };
   const dirty = JSON.stringify({ ...draft, i18n: undefined }) !== JSON.stringify({ ...M.cfg, i18n: undefined });
@@ -1033,7 +1033,7 @@ async function builderView(v) {
       if (!out || typeof out !== "object" || !out.modules) throw new Error("התשובה לא תקינה, נסה לנסח שוב");
       out.forms = (out.forms || []).filter(f => f && f.id && f.title && Array.isArray(f.fields)).map(f => ({ ...f, id: String(f.id).replace(/[^a-z0-9_]/gi, "_").slice(0, 40), fields: f.fields.filter(fl => fl && fl.id && fl.label).map(fl => ({ ...fl, id: String(fl.id).replace(/[^a-z0-9_]/gi, "_").slice(0, 40), type: FT[fl.type] ? fl.type : "text" })) }));
       M.draft = out; M.bLog = [...(M.bLog || []), request]; applyBrand(out); toast("נבנה. בדוק את התוצאה ושמור"); }
-    catch (e) { toast("הבנייה נכשלה: " + e.message, true); }
+    catch (e) { toast("הבנייה נכשלה. " + errHe(e), true); }
     mgrRender(true); };
 }
 
@@ -1069,6 +1069,7 @@ function showHelp() {
   <h4>10. טפסים מותאמים</h4><p>אם הוגדרו לעסק טפסים, למשל בדיקת ציוד יומית, העובד ממלא אותם בטלפון בשפה שלו. במסך "טפסים" רואים את כל המילויים, והתשובות החופשיות מתורגמות לעברית. אפשר לייצא לאקסל.</p>
   ${M.admin ? `<h4>11. בונה (רק לך)</h4><p>במסך "בונה" כותבים בעברית חופשית מה הלקוח צריך, ולוחצים "בנה לפי הבקשה". המערכת מתאימה את הצבעים, המודולים, שמות התפריט והטפסים. אפשר לתקן ידנית, ואחרי "שמירה והפעלה" השינוי פעיל מיד אצל הלקוח ואצל העובדים שלו. הטפסים מתורגמים אוטומטית לשפות העובדים. כדי להקים לקוח חדש: הגדרות, פתיחת עסק נוסף, בונים לו התאמה, ושולחים לו את קוד המנהלים.</p>` : ""}
   <h4>מדריך למעסיק חדש</h4><p>מדריך קצר בחמישה צעדים, שאפשר לשלוח ללקוח או להדפיס: <a href="start.html" target="_blank">איך מתחילים</a>.</p>
+  <h4>עדכונים ותקלות טעינה</h4><p>כשיש גרסה חדשה, המערכת נטענת מחדש לבד, רק במסך הראשי ואחרי דקה שלא נגעת בה. אם האתר לא נטען, אתה נשאר מחובר ומופיע כפתור "נסה שוב".</p>
   <h4>התקנה כאפליקציה</h4><p>בטלפון: בתפריט הדפדפן בוחרים "הוספה למסך הבית". במחשב: לוחצים על סמל ההתקנה בשורת הכתובת.</p>
   <h4>חשוב לדעת</h4><p>התרגום אוטומטי ועלול לטעות. בהוראות בטיחות חשובות, ודא בעל פה שהעובד הבין.</p></div>`);
 }
@@ -1362,5 +1363,16 @@ function nameAll() { const wk = !!$(".wapp,.wjoin"), n0 = (h, w) => wk ? t(w) : 
 wtExtras();
 
 /* ---------- התחלה ---------- */
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-boot().catch(e => { app().innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+// גרסה חדשה: הדף נטען מחדש לבד, רק במסך הראשי ורק אחרי דקה שלא נגעו בו
+let newVer = false, touched = Date.now(); ["pointerdown", "keydown", "scroll"].forEach(n => addEventListener(n, () => touched = Date.now(), { capture: true, passive: true }));
+const idleNow = () => Date.now() - touched > 6e4 && navigator.onLine !== false && !$(".ov") && !busyInput() && !speechSynthesis?.speaking && ![...document.querySelectorAll("audio")].some(a => !a.paused) && ($(".shell") ? M.view === "home" : $(".wapp") ? K.tab === "home" : true)
+  && ![...document.querySelectorAll("input,textarea")].some(i => /checkbox|radio/.test(i.type) ? i.checked !== i.defaultChecked : i.value !== i.defaultValue);
+const useNew = () => { if (newVer && idleNow()) { newVer = false; location.reload(); } };
+if ("serviceWorker" in navigator) { const sw = navigator.serviceWorker, had = !!sw.controller; let last = Date.now();
+  sw.addEventListener("controllerchange", () => { if (had) { newVer = true; useNew(); } });
+  sw.register("sw.js", { updateViaCache: "none" }).then(reg => { const chk = () => { if (Date.now() - last < 6e5) return; last = Date.now(); reg.update().catch(() => {}); };
+    setInterval(chk, 9e5); document.addEventListener("visibilitychange", () => { if (!document.hidden) chk(); }); }).catch(() => {});
+  setInterval(useNew, 2e4); }
+boot().catch(e => { console.error(e); const wk = !!K.tok; // הטעינה נכשלה, אבל המשתמש עדיין מחובר
+  app().innerHTML = `<div class="wjoin"><div class="fcard">${brand()}<h2>${esc(wk ? errW(e) : "האתר לא נטען")}</h2>${wk ? "" : `<p>${esc(isNet(String(e?.message || e)) ? errHe(e) : "אתה עדיין מחובר. נסה שוב בעוד רגע.")}</p>`}<button class="btn pri wide big" id="ler">${wk ? "↻" : "נסה שוב"}</button></div></div>`;
+  $("#ler").onclick = () => location.reload(); addEventListener("online", () => location.reload(), { once: true }); });
