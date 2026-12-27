@@ -148,7 +148,8 @@ async function toWav(blob) {
   return new Blob([dv], { type: "audio/wav" });
 }
 async function upMedia(blob) {
-  const type = (blob.type || "audio/webm").split(";")[0]; const path = `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${extOf(type)}`;
+  const type = (blob.type || "audio/webm").split(";")[0]; // השרת נותן אישור חד פעמי להעלאה, רק לעובד או למנהל שמחוברים
+  const slot = ok(await sb.rpc("wt_upload_slot", { tok: K.tok || null })), path = `${new Date().toISOString().slice(0, 7)}/${slot}.${extOf(type)}`;
   const { error } = await sb.storage.from("wt-media").upload(path, blob, { contentType: type, upsert: false }); if (error) throw error;
   return sb.storage.from("wt-media").getPublicUrl(path).data.publicUrl;
 }
