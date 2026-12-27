@@ -10,7 +10,7 @@ const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v == nu
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 const APP = location.origin + location.pathname.replace(/[^/]*$/, "");
 const app = () => $("#app");
-const toast = (m, bad) => { const el = document.createElement("div"); el.className = "toast" + (bad ? " bad" : ""); el.innerHTML = (bad ? I("alert") : I("check")) + `<span>${esc(m)}</span>`; document.body.appendChild(el); setTimeout(() => el.remove(), 3400); };
+const toast = (m, bad) => { if (!bad && Date.now() < (window.offHush || 0) && ["sentOk", "quizDone", "nuOk"].some(k => m === t(k))) return; const el = document.createElement("div"); el.className = "toast" + (bad ? " bad" : ""); el.innerHTML = (bad ? I("alert") : I("check")) + `<span>${esc(m)}</span>`; document.body.appendChild(el); setTimeout(() => el.remove(), 3400); };
 // שדה חסר: אומרים מה חסר ומסמנים אותו. כפתור שהפעולה שלו נכשלה חוזר לכיתוב הרגיל
 const need = (el, m) => { el?.focus(); toast(m, true); };
 const hold = b => { b.dataset.h0 = b.innerHTML; return b; }, unhold = b => { if (!b) return; b.disabled = false; if (b.dataset.h0) b.innerHTML = b.dataset.h0; };
@@ -299,7 +299,7 @@ const W = {
   failed: "Something went wrong. Please try again.",
   notifOn: "Turn on notifications", notifOk: "Notifications are on", notifNo: "Notifications were not allowed", safety: "Safety training", mustRead: "Please read and confirm",
   leave: "Ask for time off", fromDay: "From", toDay: "Until", why: "Reason (optional)", fault: "Report a problem", faultWhat: "What is broken or not safe?", danger: "People are in danger", photoOpt: "Photo (optional)",
-  myShifts: "My shifts", dayOff: "Day off", validTo: "Document valid until", expired: "Document expired on",
+  myShifts: "My shifts", dayOff: "Day off", validTo: "Document valid until", expired: "Document expired on", ...(window.W_EXTRA || {}),
 };
 const WV = Object.keys(W).length + ":" + JSON.stringify(W).length;
 let WT = W, wLang = "en";
@@ -1048,6 +1048,9 @@ function showHelp() {
   <h4>5. הדרכות בטיחות, נהלים ומסמכים</h4><p>לוחצים "הדרכה או נוהל". ב"הדרכת בטיחות" יש תבניות מוכנות לפתיחה: עבודה בחום, עבודה בגובה, הרמת משאות, ריסוס וחומרים מסוכנים וציוד מגן אישי. לוחצים על תבנית, מתקנים לפי העסק ומפרסמים. כל עובד מקבל את ההדרכה בשפה שלו, רואה אותה בראש המסך הראשי עד שהוא חותם "קראתי והבנתי", ומקבל התראה לטלפון. בעמוד המסמך רואים מי חתם ומתי, ואפשר להדפיס דוח. התבניות הן נקודת התחלה בלבד, ויש להתאים אותן להנחיות הממונה על הבטיחות.</p>
   <h4>6. נוכחות ודוח חודשי</h4><p>העובד מחתים "התחלת עבודה" ו"סיום עבודה" בטלפון, והמיקום נשמר. במסך "נוכחות" רואים שעות לפי יום, את המיקום על המפה, ואפשר לייצא לאקסל. "דוח חודשי" מפיק דף מסודר לכל עובד: ימי עבודה, כניסה ויציאה בכל יום, סך השעות, משימות שבוצעו והדרכות שנחתמו, עם מקום לחתימת העובד והמנהל. בוחרים חודש ועובד, או את כל העובדים, והדוח נפתח להדפסה. כדי לשמור כ־PDF בוחרים במסך ההדפסה "שמירה כ־PDF".</p>
   <h4>תפעול: מסמכים, משמרות, חופשות, תקלות ושלטים</h4><p><b>מסמכים:</b> רושמים עד מתי הויזה, הדרכון או הביטוח בתוקף. מי שהתוקף שלו נגמר בתוך 30 יום מופיע במסך הראשי, ולחיצה על "תזכורת" שולחת לעובד הודעה בשפה שלו. התזכורת לא נשלחת לבד.</p><p><b>משמרות:</b> לוחצים על משבצת כדי להחליף בין בוקר, ערב, לילה וחופש, ואז "שליחה לעובדים". רק מי שהסידור שלו השתנה מקבל הודעה.</p><p><b>חופשות:</b> העובד מבקש מהמסך הראשי שלו, ואתה מאשר או דוחה. חופשה שאושרה מופיעה בסידור.</p><p><b>תקלות:</b> העובד כותב בשפה שלו ויכול לצרף תמונה ולסמן שיש סכנה לאנשים. כשמסמנים שהתקלה טופלה, הוא מקבל הודעה.</p><p><b>שלטים:</b> כותבים בעברית, בוחרים שפות, מתקנים את התרגום אם צריך ומדפיסים.</p>
+  <h4>תפעול: הדרכות, קליטה, דיור, קבוצות וביקורת</h4><p><b>הדרכות:</b> רושמים הדרכה שהייתה פנים אל פנים, רואים מי עוד לא רשום, ושולחים מבחן של שלוש שאלות בשפת העובד. את הפנקס אפשר להדפיס עם מקום למספר דרכון ולחתימה.</p><p><b>קליטת עובד:</b> רשימת צעדים שנשלחת לעובד כמשימות.</p><p><b>דיור:</b> מי גר באיזו דירה. העובד רואה את הכתובת שלו.</p><p><b>הודעה לקבוצה:</b> בוחרים עובדים אחד אחד או לפי תפקיד.</p><p><b>תיק לביקורת:</b> דף להדפסה לכל עובד, עם כל מה שנרשם עליו.</p>
+  <h4>נוכחות: אזור עבודה ושעות נוספות</h4><p>בתחתית מסך "נוכחות" מגדירים אזורים שרק בהם אפשר להתחיל עבודה, ומחשבים שעות נוספות לחודש עם קובץ לשכר. החישוב יומי, ולא כולל שבת, חג, לילה ושעות נוספות שבועיות.</p>
+  <h4>עובד בלי אינטרנט</h4><p>העובד רואה את המידע האחרון שנשמר בטלפון, וההודעות שהוא כותב נשלחות כשהחיבור חוזר. קריאת חירום והחתמת נוכחות עובדות רק עם אינטרנט.</p>
   <h4>סיכום שבועי</h4><p>בתחילת כל שבוע, בפעם הראשונה שנכנסים, נפתח סיכום של שבעת הימים האחרונים: לכל עובד כמה ימים עבד, כמה הודעות לא קרא וכמה חתימות חסרות. אפשר לפתוח אותו בכל זמן בכפתור "סיכום שבועי" במסך הראשי.</p>
   <h4>העובד לא הבין</h4><p>ליד כל הודעה אצל העובד יש כפתור "לא הבנתי". כשהוא לוחץ, מופיעה אצלך בשיחה הודעה שהוא לא הבין, עם כפתור "ניסוח פשוט יותר". הניסוח הפשוט נכתב בתיבה, ואתה מתקן אם צריך ושולח.</p>
   <h4>הקראה לעובד</h4><p>ליד כל הודעה ובכל הדרכה יש לעובד כפתור הקראה בקול בשפה שלו. זה עוזר לעובדים שקשה להם לקרוא. בשפות שאין להן קול בטלפון של העובד, ההקראה לא תעבוד.</p>
@@ -1089,16 +1092,16 @@ async function workerJoin(code) {
     catch (e) { toast(t("badCode"), true); $("#jb").disabled = false; } };
 }
 const K = { tok: null, me: null, feed: null, tab: "home", poll: null };
-const rpc = async (fn, args = {}) => ok(await sb.rpc(fn, { tok: K.tok, ...args }));
+const rpc = async (fn, args = {}) => { try { return ok(await sb.rpc(fn, { tok: K.tok, ...args })); } catch (e) { if (offQueue(fn, args, e) || (fn === "wt_read" && isNet(String(e?.message || e)))) return null; throw e; } };
 async function workerApp(tok) {
   K.tok = tok;
-  try { K.me = await rpc("wt_me"); } catch (e) { if (/bad token/.test(e.message)) { ls.del("wt_tok"); return workerJoin(""); } return workerOffline(); }
+  try { K.me = await rpc("wt_me"); } catch (e) { if (/bad token/.test(e.message)) { ls.del("wt_tok"); return workerJoin(""); } if (!offLoad()) return workerOffline(); }
   K.cfg = K.me.config || {}; applyBrand(K.cfg); await loadWorkerUi(K.me.lang || "en"); await loadFeed(); wRender(); if (pushState() === "granted") workerPush(false);
   const tick = async () => { if (document.visibilityState !== "visible") return; await loadFeed(); if (JSON.stringify(K.feed) !== K.shown && !$(".ov") && !busyInput() && !(speechSynthesis?.speaking) && ![...document.querySelectorAll("audio")].some(a => !a.paused)) wRender(true); };
   clearInterval(K.poll); K.poll = setInterval(tick, 15000); if (!K.vis) { K.vis = true; document.addEventListener("visibilitychange", tick); addEventListener("online", tick); }
 }
 function workerOffline() { app().innerHTML = empty("globe", esc(t("offline")), `<button class="btn pri" onclick="location.reload()">↻</button>`); }
-async function loadFeed() { try { K.feed = await rpc("wt_feed"); } catch {} }
+async function loadFeed() { try { K.feed = await rpc("wt_feed"); K.isOff = false; offSave(); if (ls.get(offKey(), []).length) { await offFlush(); K.feed = await rpc("wt_feed"); } } catch (e) { if (isNet(String(e?.message || e))) K.isOff = true; } }
 const trOf = (x, field) => { const v = x.translations?.[wLang]; if (!v || x.src_lang === wLang) return field ? x[field] : x.text; return field ? (typeof v === "object" ? v[field] || x[field] : (field === "title" ? v : x[field])) : (typeof v === "object" ? v.text || x.text : v); };
 function wRender(keep) {
   const m0 = $(".main"), y = keep ? (m0?.scrollTop || 0) : 0, low = !keep || !m0 || m0.scrollHeight - m0.scrollTop - m0.clientHeight < 120, ta0 = $("#wt"), foc = ta0 && document.activeElement === ta0, draft = ta0 ? ta0.value : K.draft || "", caret = ta0?.selectionStart; K.draft = draft; K.shown = JSON.stringify(K.feed);
@@ -1128,7 +1131,7 @@ WV_.home = async (v, f) => {
   if ($("#wnb")) $("#wnb").onclick = () => workerPush(true);
   $$("[data-sd]", v).forEach(b => b.onclick = () => { K.tab = "docs"; K.openDoc = b.dataset.sd; wRender(); });
   if ($("#ck")) $("#ck").onclick = async () => { const k = on ? "out" : "in"; $("#ck").disabled = true; $("#ck").textContent = t("locating");
-    const pos = await getPos(); if (!pos) toast(t("noLoc"));
+    const pos = await getPos(); if (k === "in" && !geoOk(pos)) return wRender(); if (!pos) toast(t("noLoc"));
     try { const at = await rpc("wt_clock", { k, la: pos?.lat ?? null, lo: pos?.lng ?? null }); K.me.clocked = k; K.me.clocked_at = at; toast(t("saved")); } catch (e) { toast(errW(e), true); }
     wRender(); };
   if ($("#sos")) $("#sos").onclick = () => sheet(esc(t("sos")), `<p class="big-q">${esc(t("sosAsk"))}</p><div class="sfoot"><button class="btn danger-solid big" id="y">${I("alert")} ${esc(t("yes"))}</button><button class="btn big" id="n">${esc(t("cancel"))}</button></div>`, (o, close) => {
@@ -1354,6 +1357,8 @@ function nameAll() { const wk = !!$(".wapp,.wjoin"), n0 = (h, w) => wk ? t(w) : 
   const h = e.getAttribute("href") || ""; let n = !/SELECT|INPUT|TEXTAREA/.test(e.tagName) && e.textContent.trim() ? e.textContent.trim() : e.id === "dd" ? "תאריך" : e.classList.contains("x") ? n0("סגירה", "cancel") : e.id === "bk" ? n0("חזרה", "home") : h.startsWith("tel:") ? "חיוג" : /maps/.test(h) ? "מיקום" : e.id === "wl" ? t("lang") : e.closest(".composer") && e.classList.contains("pri") ? n0("שליחה", "send") : { sitef: "בחירת אתר", rct: "שעת התזכורת לכניסה", rst: "שעת התזכורת לחתימה" }[e.id] || (e.dataset.tm !== undefined ? "עד כמה עובדים" : e.dataset.tp !== undefined ? "מחיר לחודש" : "");
   if (!n) n = e.closest("label,.inl")?.innerText?.trim().split("\n")[0] || e.placeholder || ""; if (n) e.setAttribute("aria-label", n); }); }
 { let nt = 0; new MutationObserver(() => { if (!nt) nt = setTimeout(() => { nt = 0; nameAll(); }, 150); }).observe(document.documentElement, { childList: true, subtree: true }); }
+
+wtExtras();
 
 /* ---------- התחלה ---------- */
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

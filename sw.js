@@ -1,6 +1,6 @@
 // WorkTranslate — שמירה מקומית של קבצי האפליקציה (הנתונים תמיד מהשרת)
-const CACHE = "wt-v12";
-const FILES = ["./", "index.html", "app.js", "config.js", "langs.js", "manifest.json", "icon-192.png", "icon-512.png", "supabase.js", "qrcode.js"];
+const CACHE = "wt-v13";
+const FILES = ["./", "index.html", "extras.js", "app.js", "config.js", "langs.js", "manifest.json", "icon-192.png", "icon-512.png", "supabase.js", "qrcode.js"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("wt-") && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {
