@@ -305,11 +305,15 @@ const W = {
 const WV = Object.keys(W).length + ":" + JSON.stringify(W).length;
 let WT = W, wLang = "en";
 const t = k => WT[k] ?? W[k] ?? k;
+// שתי הודעות התקלה מוכנות מראש, כי בלי חיבור אי אפשר להביא תרגום
+const WERR = Object.fromEntries(Object.entries({
+  he: "אין חיבור לאינטרנט|משהו השתבש. נסה שוב.", ar: "لا يوجد اتصال بالإنترنت|حدث خطأ ما. حاول مرة أخرى.", ru: "Нет подключения к интернету|Что-то пошло не так. Попробуйте ещё раз.", uk: "Немає підключення до інтернету|Щось пішло не так. Спробуйте ще раз.",
+  th: "ไม่มีการเชื่อมต่ออินเทอร์เน็ต|เกิดข้อผิดพลาด ลองอีกครั้ง", zh: "没有网络连接|出了点问题，请重试。", hi: "इंटरनेट कनेक्शन नहीं है|कुछ गड़बड़ हो गई। फिर से कोशिश करें।", es: "Sin conexión a internet|Algo salió mal. Inténtalo de nuevo.", fr: "Pas de connexion internet|Un problème est survenu. Réessayez.",
+  ro: "Nu există conexiune la internet|Ceva nu a mers. Încearcă din nou.", tr: "İnternet bağlantısı yok|Bir sorun oluştu. Tekrar deneyin.", tl: "Walang koneksyon sa internet|May nangyaring mali. Subukan ulit." }).map(([l, s]) => { const [offline, failed] = s.split("|"); return [l, { offline, failed }]; }));
+// מיידי, בלי רשת: מה ששמור במכשיר מהפעם הקודמת
+function uiNow(lang) { wLang = lang; document.documentElement.lang = lang; document.documentElement.dir = RTL.includes(lang) ? "rtl" : "ltr"; const c = ls.get("wtui_" + lang); WT = lang === "en" ? W : { ...W, ...(WERR[lang] || {}), ...(c?.s || {}) }; return c; }
 async function loadWorkerUi(lang) {
-  wLang = lang; document.documentElement.lang = lang; document.documentElement.dir = RTL.includes(lang) ? "rtl" : "ltr";
-  if (lang === "en") { WT = W; return; }
-  const c = ls.get("wtui_" + lang);
-  if (c?.v === WV) { WT = { ...W, ...c.s }; return; }
+  const c = uiNow(lang); if (K.me) ls.set("wt_ulang", lang); if (lang === "en" || c?.v === WV) return;
   try { const r = ok(await sb.from("wt_ui").select("v,strings").eq("lang", lang).maybeSingle()); if (r) { WT = { ...W, ...r.strings }; if (r.v === WV) ls.set("wtui_" + lang, { v: r.v, s: r.strings }); } } catch {}
 }
 // המנהל מוודא שהממשק קיים בשפת העובד
@@ -1096,7 +1100,7 @@ async function workerJoin(code) {
 const K = { tok: null, me: null, feed: null, tab: "home", poll: null };
 const rpc = async (fn, args = {}) => { try { return ok(await sb.rpc(fn, { tok: K.tok, ...args })); } catch (e) { if (offQueue(fn, args, e) || (fn === "wt_read" && isNet(String(e?.message || e)))) return null; throw e; } };
 async function workerApp(tok) {
-  K.tok = tok;
+  K.tok = tok; const l0 = ls.get("wt_ulang") || ls.get("wt_off")?.me?.lang; if (l0) uiNow(l0);
   try { K.me = await rpc("wt_me"); } catch (e) { if (/bad token/.test(e.message)) { ls.del("wt_tok"); return workerJoin(""); } if (!offLoad()) return workerOffline(); }
   K.cfg = K.me.config || {}; applyBrand(K.cfg); await loadWorkerUi(K.me.lang || "en"); await loadFeed(); wRender(); if (pushState() === "granted") workerPush(false);
   const tick = async () => { if (document.visibilityState !== "visible") return; await loadFeed(); if (JSON.stringify(K.feed) !== K.shown && !$(".ov") && !busyInput() && !(speechSynthesis?.speaking) && ![...document.querySelectorAll("audio")].some(a => !a.paused)) wRender(true); };
